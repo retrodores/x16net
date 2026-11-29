@@ -17,12 +17,17 @@ main {
     sub start() {
         void gopher.copy(&gopher.endpoint, "gopher.floodgap.com:70", 128)
         gview.initialize()
+        gtrace.initialize()
+        if gtrace.failed { notice("Could not write GOPHER.LOG. Check that the SD card is writable.") }
+        gtrace.event("MODEM INIT BEGIN")
         if not gopher.initialize() {
+            trace_result("MODEM INIT FAILED status=")
             error()
             void txt.waitkey()
             shutdown()
             return
         }
+        gtrace.event("MODEM INIT END")
         network_ready = true
         gopher.selector[lsb(0)] = 0
         if not location() { shutdown() return }
@@ -47,6 +52,7 @@ main {
             gopher.close()
             gopher.status, gopher.failed = x16net.shutdown()
         }
+        gtrace.event("SESSION END")
         txt.clear_screen()
         txt.iso_off()
     }
@@ -117,11 +123,31 @@ main {
         return true
     }
 
+    sub trace_target(str stage) {
+        gtrace.start_record(stage)
+        gtrace.field(" endpoint=")
+        gtrace.field(&gopher.endpoint)
+        gtrace.field(" kind=")
+        gtrace.number(gopher.kind)
+        gtrace.field(" selector=")
+        gtrace.field(&gopher.selector)
+        gtrace.finish()
+    }
+
+    sub trace_result(str stage) {
+        gtrace.start_record(stage)
+        gtrace.number(gopher.status)
+        gtrace.finish()
+    }
+
     sub fetch() {
+        trace_target("FETCH BEGIN")
         gview.busy("Loading... Esc cancels.")
         bool okay = gopher.fetch()
         gview.message("Drawing received page...", false)
+        gtrace.event("DRAW BEGIN")
         gview.new_page()
+        trace_result("DRAW END / FETCH END status=")
         if not okay {
             error()
             void txt.waitkey()
@@ -177,7 +203,11 @@ main {
 
     sub open_item() {
         if gopher.kind not in ['1', '7'] { return }
+        gtrace.start_record("LINK BEGIN row=")
+        gtrace.number(gview.selected+1)
+        gtrace.finish()
         if not gopher.target(gview.selected) {
+            gtrace.event("LINK REJECTED")
             notice("Informational, unsupported or malformed item.")
             return
         }
@@ -212,8 +242,11 @@ main {
         }
         history_push()
         gopher.use_target()
+        trace_target("DOWNLOAD BEGIN")
         gview.busy("Downloading... Esc cancels.")
-        if gopher.download(&input) { notice("Download complete.") }
+        bool okay=gopher.download(&input)
+        trace_result("DOWNLOAD END status=")
+        if okay { notice("Download complete.") }
         else {
             error()
             gview.message("A partial file may remain. Press a key to continue.", true)

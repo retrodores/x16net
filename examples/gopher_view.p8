@@ -90,7 +90,8 @@ gview {
         if gopher.truncated { text("  |  Preview limit: 8 KiB / 256 lines") }
         else if not gopher.terminated and gopher.count > 0 { text("  |  Missing final dot") }
         write_row(58, CHROME)
-        message("Esc cancels a prompt or transfer.  Home/End: first/last line.", true)
+        if gtrace.failed { message("GOPHER.LOG write failed. Check the SD card.", true) }
+        else { message("Esc cancels a prompt or transfer.  Home/End: first/last line.", true) }
     }
 
     sub message(str label, bool second) {
@@ -188,13 +189,26 @@ gview {
             else { top = 0 }
         }
         if not invalid and selected == drawn_selected and top == drawn_top { return }
+        bool scrolling=not invalid and top!=drawn_top
+        if scrolling {
+            gtrace.start_record("SCROLL BEGIN top=")
+            gtrace.number(top+1)
+            gtrace.finish()
+        }
         sys.waitvsync()
         ubyte row
         ubyte delta
         if invalid {
             last_row_drawn=0
             header()
-            for row in FIRST to LAST { render_row(row, top+row-FIRST) }
+            for row in FIRST to LAST {
+                if gtrace.enabled and ((row-FIRST)&7)==0 {
+                    gtrace.start_record("DRAW ROWS BEGIN screen_row=")
+                    gtrace.number(row)
+                    gtrace.finish()
+                }
+                render_row(row, top+row-FIRST)
+            }
         } else {
             if drawn_selected >= drawn_top and drawn_selected < drawn_top+HEIGHT {
                 color_row((FIRST+drawn_selected-drawn_top) as ubyte, NORMAL)
@@ -222,6 +236,7 @@ gview {
         drawn_top = top
         invalid = false
         footer()
+        if scrolling { gtrace.event("SCROLL END") }
     }
 
     sub move(ubyte key) {

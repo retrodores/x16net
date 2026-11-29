@@ -1,6 +1,7 @@
 ; Gopher protocol core shared by the demo and its emulator tests.
 ; RFC 1436. Wire strings use ISO/ASCII, independently of display rendering.
 %import x16net
+%import gopher_trace
 %import diskio
 %import syslib
 
@@ -112,9 +113,13 @@ gopher {
         }
     }
 
-    sub begin() -> bool {
+    sub begin(bool trace_fetch) -> bool {
+        if trace_fetch { gtrace.event("CONNECT BEGIN") }
         status, failed = x16net.connect(&endpoint)
         if failed { return false }
+        ; Log before sending any selector bytes. From here to the end of
+        ; the receive loop, the UART owns the timing and there is no file I/O.
+        if trace_fetch { gtrace.event("REQUEST AND RECEIVE BEGIN") }
         carrier_pending=false
         started=cbm.RDTIM16()
         last_byte=started
@@ -146,7 +151,7 @@ gopher {
         length=0 count=0 truncated=false terminated=false
         received=0 tail_size=0 receive_status=0 close_status=0 uart_lsr=0 uart_msr=0
         scanned=0 dot_state=0
-        if not begin() { receive_status=status return false }
+        if not begin(true) { receive_status=status trace_receive("REQUEST FAILED") return false }
         repeat {
             uword transferred
             ubyte chunk=min(32,CAPACITY-length) as ubyte
@@ -172,12 +177,45 @@ gopher {
         receive_status=status
         record_tail()
         void, uart_lsr, uart_msr, void=x16net.status()
+        trace_receive("RECEIVE END / HANGUP BEGIN")
         close()
+        gtrace.start_record("HANGUP END / PARSE BEGIN close=")
+        gtrace.number(close_status)
+        gtrace.finish()
         index_page()
+        gtrace.start_record("PARSE END rows=")
+        gtrace.number(count)
+        gtrace.field(" length=")
+        gtrace.number(length)
+        gtrace.field(" truncated=")
+        gtrace.number(truncated as ubyte)
+        gtrace.finish()
         if status==x16net.ERR_EOF or status==x16net.ERR_AGAIN { status=0 }
         if status==0 and close_status!=0 { status=70 }
         if status==0 and not (terminated or truncated) { status=69 }
         return status==0
+    }
+
+    sub trace_receive(str stage) {
+        gtrace.start_record(stage)
+        gtrace.field(" bytes=")
+        gtrace.number(received)
+        gtrace.field(" status=")
+        gtrace.number(receive_status)
+        gtrace.field(" lsr=")
+        gtrace.number(uart_lsr)
+        gtrace.field(" msr=")
+        gtrace.number(uart_msr)
+        gtrace.field(" dot=")
+        gtrace.number(terminated as ubyte)
+        gtrace.field(" tail=")
+        ubyte i=0
+        while i<tail_size {
+            gtrace.field(" ")
+            gtrace.number(tail_bytes[i])
+            i++
+        }
+        gtrace.finish()
     }
 
     sub replay() -> bool {
@@ -299,7 +337,7 @@ gopher {
     sub download(str filename) -> bool {
         if not diskio.f_open_w(filename) { status=67 return false }
         if diskio.status_code()!=0 { diskio.f_close_w() status=67 return false }
-        if not begin() { diskio.f_close_w() return false }
+        if not begin(false) { diskio.f_close_w() return false }
         uword used=0
         long total=0
         bool success=true
