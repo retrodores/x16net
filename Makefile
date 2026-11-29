@@ -17,6 +17,7 @@ examples: all
 	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 examples/connect.p8
 	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 examples/abi_smoke.p8
 	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 examples/gopher.p8
+	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 examples/gopher_replay.p8
 gopher-test-program: all
 	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 -srcdirs examples t/gopher_test.p8
 gopher-display-program: all

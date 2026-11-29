@@ -33,6 +33,7 @@ main {
                 'q', 'Q' -> break
                 'g', 'G' -> { if location() { depth = 0 fetch() } }
                 'r', 'R' -> fetch()
+                'd', 'D' -> gview.diagnostics()
                 'b', 'B', 157 -> { if depth > 0 { history_pop() fetch() } }
                 13 -> open_item()
                 else -> gview.move(key)
@@ -119,6 +120,7 @@ main {
     sub fetch() {
         gview.busy("Loading... Esc cancels.")
         bool okay = gopher.fetch()
+        gview.message("Drawing received page...", false)
         gview.new_page()
         if not okay {
             error()
@@ -137,6 +139,9 @@ main {
             66 -> gview.message("Transfer cancelled.", false)
             67 -> gview.message("Cannot create file. Choose a NEW filename; existing files are protected.", false)
             68 -> gview.message("Download exceeded the 1 MiB limit.", false)
+            69 -> gview.message("Incomplete response. Press D for transfer diagnostics.", false)
+            70 -> gview.message("Modem hangup failed. Press D for diagnostics.", false)
+            71 -> gview.message("Could not replay WEATHER.GPH.", false)
             else -> gview.message("Transfer failed. Check the host, serial card and connection.", false)
         }
         gview.message("Press a key to continue.", true)

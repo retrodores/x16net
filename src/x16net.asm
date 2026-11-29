@@ -173,7 +173,15 @@ get_byte:
     jsr uart_read
     and #$80
     bne again
-    ; FIFO drained before EOF. Quiet mode guarantees no modem text trailer.
+    ; A byte may have arrived between the first LSR and the DCD read.
+    ldx #5
+    jsr uart_read
+    sta last_lsr
+    and #$1e
+    bne io_error
+    lda last_lsr
+    and #1
+    bne rx_available
     lda #EOF
     sec
     rts
@@ -481,6 +489,15 @@ disconnect:
     ldx #4
     lda #$26
     jsr uart_write
+    ; Give the ESP32 time to sample DTR even if carrier was already low.
+    ; About 20 ms on an 8 MHz X16, with IRQs still enabled.
+    ldy #128
+    ldx #0
+disconnect_hold:
+    dex
+    bne disconnect_hold
+    dey
+    bne disconnect_hold
 disconnect_wait:
     jsr tick_budget
     bcs disconnect_fault

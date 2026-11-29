@@ -21,6 +21,7 @@ gview {
     bool invalid = true
     ubyte[80] @shared rowbuf
     ubyte column
+    ubyte last_row_drawn
 
     sub initialize() {
         cx16.set_screen_mode(0)
@@ -75,7 +76,7 @@ gview {
         text(&gopher.endpoint)
         write_row(0, CHROME)
         clear_buffer()
-        text("Arrows/j/k Move  Enter Open  N/P Page  B Back  G Go  R Reload  Q Quit")
+        text("Arrows/j/k Move  Enter Open  N/P Page  B Back  G Go  R Reload  D Details  Q Quit")
         write_row(1, CHROME)
     }
 
@@ -123,6 +124,51 @@ gview {
             }
         }
         write_row(screen_row, NORMAL)
+        last_row_drawn=screen_row
+    }
+
+    sub diagnostics() {
+        clear_buffer()
+        text("Endpoint ")
+        text(&gopher.endpoint)
+        write_row(4, CHROME)
+        clear_buffer()
+        text("Selector ")
+        text(&gopher.selector)
+        write_row(5, CHROME)
+        clear_buffer()
+        text("Bytes received ")
+        number(gopher.received)
+        text("   Terminator ")
+        if gopher.terminated { text("yes") } else { text("no") }
+        text("   Parsed rows ")
+        number(gopher.count)
+        text("   Last screen row ")
+        number(last_row_drawn)
+        write_row(6, CHROME)
+        clear_buffer()
+        text("Receive status ")
+        number(gopher.receive_status)
+        text("   Hangup ")
+        number(gopher.close_status)
+        text("   Final LSR ")
+        number(gopher.uart_lsr)
+        text("   Final MSR ")
+        number(gopher.uart_msr)
+        write_row(7, CHROME)
+        clear_buffer()
+        text("Trailing wire bytes")
+        ubyte i=0
+        while i<gopher.tail_size {
+            append(32)
+            number(gopher.tail_bytes[i])
+            i++
+        }
+        write_row(8, CHROME)
+        message("Photograph these rows if a transfer was incomplete. Press any key.", false)
+        void txt.waitkey()
+        invalid=true
+        refresh()
     }
 
     sub new_page() {
@@ -146,6 +192,7 @@ gview {
         ubyte row
         ubyte delta
         if invalid {
+            last_row_drawn=0
             header()
             for row in FIRST to LAST { render_row(row, top+row-FIRST) }
         } else {

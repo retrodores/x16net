@@ -5,7 +5,7 @@
 main {
     ubyte test
     bool geometry, full_width, selection, no_op, untouched, scroll_up, scroll_down
-    bool palette, frame, page_down, page_up, last_page, menu, prompts, empty
+    bool replay_ok, palette, frame, page_down, page_up, last_page, menu, prompts, empty
     sub start() {
         gview.initialize()
         ubyte width, height
@@ -90,6 +90,12 @@ main {
         empty = gview.selected == 0 and gview.top == 0 and
                 txt.getchr(79, 57) == 32 and txt.getclr(0, 2) == gview.NORMAL
 
+        replay_ok = gopher.replay()
+        gview.new_page()
+        gview.move('j')
+        replay_ok = replay_ok and gopher.count == 50 and gopher.terminated and
+                    txt.getchr(0, 5) == '[' and txt.getchr(0, 51) == '[' and
+                    txt.getchr(0, 58) == 'L' and gview.selected == 1
         txt.plot(0, 0)
         txt.print("\n# GOPHER DISPLAY TAP BEGIN\n")
         check(geometry, "X16 80x60 screen")
@@ -107,7 +113,8 @@ main {
         check(menu, "long menu labels and host names cannot wrap")
         check(prompts, "loading and long input keep the page visible")
         check(empty, "empty page clears stale content without underflow")
-        txt.print("1..15\n")
+        check(replay_ok, "disk replay renders fourth row, last row, footer and selection")
+        txt.print("1..16\n")
         %asm {{ jmp $ffff }}
     }
     sub check(bool okay, str label) {

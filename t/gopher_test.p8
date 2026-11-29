@@ -13,7 +13,7 @@ main {
         void gopher.copy(&gopher.endpoint,address,128)
         gopher.selector[lsb(0)]=0
         check(gopher.fetch(),"root menu transfer")
-        check(gopher.count==6 and gopher.terminated and not gopher.truncated,"menu boundaries")
+        check(gopher.count==7 and gopher.terminated and not gopher.truncated,"menu boundaries")
         check(gopher.target(0) and gopher.next_kind=='0',"menu text target")
         gopher.use_target()
         check(gopher.fetch() and gopher.length==11 and @(gopher.page+0)=='.' and @(gopher.page+4)==10,"text CRLF and dot unescaping")
@@ -30,12 +30,21 @@ main {
         gopher.kind='0'
         check(gopher.fetch() and gopher.truncated and gopher.length<=8192,"oversized page is bounded")
         void gopher.copy(&gopher.selector,"/missing-dot",256)
-        check(gopher.fetch() and not gopher.terminated,"unterminated response is identified")
+        check(not gopher.fetch() and gopher.status==69 and gopher.count==1 and not gopher.terminated,"unterminated response preserves partial rows")
         void gopher.copy(&gopher.selector,"/bad-menu",256)
         gopher.kind='1'
         check(gopher.fetch() and not gopher.target(0) and not gopher.target(1) and not gopher.target(2),"malformed targets rejected")
+        gopher.selector[lsb(0)]=0
+        bool first=gopher.fetch() and gopher.target(6)
+        gopher.use_target()
+        first=first and gopher.fetch() and gopher.count==50
+        gopher.selector[lsb(0)]=0
+        bool second=gopher.fetch() and gopher.target(6)
+        gopher.use_target()
+        second=second and gopher.fetch() and gopher.count==50
+        check(first and second, "root to weather, back to root, and weather again")
         gopher.close()
-        txt.print("1..12\n")
+        txt.print("1..13\n")
         %asm {{ jmp $ffff }}
     }
     sub check(bool okay,str label) {

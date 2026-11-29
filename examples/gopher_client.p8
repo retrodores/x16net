@@ -24,6 +24,40 @@ gopher {
     ubyte next_kind
     uword field_end
     uword line_end
+    uword received
+    ubyte receive_status
+    ubyte close_status
+    ubyte uart_lsr
+    ubyte uart_msr
+    ubyte tail_size
+    ubyte[4] tail_bytes
+    uword carrier_lost
+    bool carrier_pending
+    uword scanned
+    ubyte dot_state
+
+    ; Scan only newly received bytes. 0 means start of line, 1 a dot,
+    ; 2 a dot followed by CR, and 3 any other position in a line.
+    sub scan_terminator() {
+        while scanned<length {
+            ubyte value=@(page+scanned)
+            scanned++
+            if value==10 {
+                if dot_state==1 or dot_state==2 {
+                    terminated=true
+                    length=scanned
+                    return
+                }
+                dot_state=0
+            } else if dot_state==0 and value=='.' {
+                dot_state=1
+            } else if dot_state==1 and value==13 {
+                dot_state=2
+            } else {
+                dot_state=3
+            }
+        }
+    }
 
     sub initialize() -> bool {
         if diskio.load_raw("x16net.bin", $8000) == 0 { status=64 return false }
@@ -62,8 +96,15 @@ gopher {
             if cbm.RDTIM16()-started>18000 { status=65 return false }
             if cbm.GETIN2()==27 { status=66 return false }
             status, failed = x16net.get_byte()
-            if not failed { last_byte=cbm.RDTIM16() return true }
-            if status!=x16net.ERR_AGAIN { return false }
+            if not failed {
+                carrier_pending=false
+                last_byte=cbm.RDTIM16()
+                return true
+            }
+            if status==x16net.ERR_EOF {
+                if end_of_carrier() { return false }
+            } else if status!=x16net.ERR_AGAIN { return false }
+            else { carrier_pending=false }
             if cbm.RDTIM16()-last_byte>1800 or cbm.RDTIM16()-started>18000 {
                 status=65 return false
             }
@@ -74,6 +115,7 @@ gopher {
     sub begin() -> bool {
         status, failed = x16net.connect(&endpoint)
         if failed { return false }
+        carrier_pending=false
         started=cbm.RDTIM16()
         last_byte=started
         uword i=0
@@ -85,22 +127,86 @@ gopher {
         return true
     }
 
+    ; DCD can drop while the modem still has trailing UART bytes.
+    ; Confirm a quiet interval and restart it whenever more data arrives.
+    sub end_of_carrier() -> bool {
+        if not carrier_pending {
+            carrier_lost=cbm.RDTIM16()
+            carrier_pending=true
+            return false
+        }
+        return cbm.RDTIM16()-carrier_lost>=6
+    }
+
     sub close() {
-        ubyte ignored
-        bool ignored_failed
-        ignored, ignored_failed = x16net.disconnect()
+        close_status, void = x16net.disconnect()
     }
 
     sub fetch() -> bool {
         length=0 count=0 truncated=false terminated=false
-        if not begin() { return false }
-        while get() {
+        received=0 tail_size=0 receive_status=0 close_status=0 uart_lsr=0 uart_msr=0
+        scanned=0 dot_state=0
+        if not begin() { receive_status=status return false }
+        repeat {
+            uword transferred
+            ubyte chunk=min(32,CAPACITY-length) as ubyte
+            status, transferred, failed=x16net.read(chunk,page+length)
+            length+=transferred
+            received=length
+            if transferred!=0 {
+                last_byte=cbm.RDTIM16()
+                carrier_pending=false
+                scan_terminator()
+                if status==x16net.ERR_IOERR { break }
+                if terminated { status=0 break }
+            }
             if length==CAPACITY { truncated=true break }
-            @(page+length)=status
-            length++
+            if status==x16net.ERR_EOF {
+                if end_of_carrier() { break }
+            } else if status!=0 and status!=x16net.ERR_AGAIN { break }
+            else { carrier_pending=false }
+            if cbm.GETIN2()==27 { status=66 break }
+            uword now=cbm.RDTIM16()
+            if now-last_byte>1800 or now-started>18000 { status=65 break }
         }
+        receive_status=status
+        record_tail()
+        void, uart_lsr, uart_msr, void=x16net.status()
         close()
-        if not truncated and status!=x16net.ERR_EOF { return false }
+        index_page()
+        if status==x16net.ERR_EOF or status==x16net.ERR_AGAIN { status=0 }
+        if status==0 and close_status!=0 { status=70 }
+        if status==0 and not (terminated or truncated) { status=69 }
+        return status==0
+    }
+
+    sub replay() -> bool {
+        kind='1'
+        count=0 truncated=false terminated=false
+        close_status=0 receive_status=0 uart_lsr=0 uart_msr=0
+        length=0 received=0 scanned=0 dot_state=0
+        if not diskio.f_open("weather.gph") { status=71 return false }
+        length=diskio.f_read(page,CAPACITY)
+        diskio.f_close()
+        received=length
+        record_tail()
+        scan_terminator()
+        index_page()
+        if terminated { status=0 return true }
+        status=71
+        return false
+    }
+
+    sub record_tail() {
+        tail_size=min(4,received) as ubyte
+        ubyte i=0
+        while i<tail_size {
+            tail_bytes[i]=@(page+received-tail_size+i)
+            i++
+        }
+    }
+
+    sub index_page() {
         ; Strip CR, remove dot-stuffing, and stop at the protocol terminator.
         ; Only text/menu responses come through this routine; downloads stay raw.
         uword source=0
@@ -109,9 +215,7 @@ gopher {
         while source<length {
             if start_line and @(page+source)=='.' {
                 if source+1<length and @(page+source+1)=='.' { source++ }
-                else if source+1<length and @(page+source+1) in [13,10] {
-                    terminated=true break
-                }
+                else if terminated and (source+2==length or source+3==length and @(page+source+1)==13) { break }
             }
             ubyte value=@(page+source)
             source++
@@ -140,8 +244,6 @@ gopher {
                 }
             }
         }
-        status=0
-        return true
     }
 
     sub field(uword start, uword destination, uword capacity) -> bool {
@@ -215,6 +317,7 @@ gopher {
         }
         close()
         diskio.f_close_w()
+        if success and close_status!=0 { status=70 return false }
         return success
     }
 }

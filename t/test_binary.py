@@ -353,6 +353,20 @@ class BinaryTests(unittest.TestCase):
         self.assertEqual(m.call("get_byte")[::3],(6,True))
         self.assertEqual(m.call("put_byte",42)[::3],(6,True))
 
+    def test_final_byte_arrives_between_lsr_and_dcd_reads(self):
+        m = Machine()
+        m.connected()
+        m.uart.carrier = False
+        read_register = m.uart.read
+
+        def deliver_during_carrier_read(offset):
+            if offset == 6:
+                m.uart.rx.append(42)
+            return read_register(offset)
+
+        m.uart.read = deliver_during_carrier_read
+        self.assertEqual(m.call("get_byte")[::3], (42, False))
+
     def test_disconnect_dtr_discards_unread_and_allows_reconnect(self):
         m = Machine()
         m.connected(b"unread data")
