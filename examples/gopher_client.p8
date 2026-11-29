@@ -7,6 +7,8 @@
 
 gopher {
     const uword CAPACITY = 8192
+    const uword RECEIVE_LIMIT = 60000
+    uword overflow_buffer=memory("gopher_overflow", 32, 0)
     ubyte[128] endpoint
     ubyte[256] selector
     uword page = memory("gopher_page", 8193, 0)
@@ -34,19 +36,19 @@ gopher {
     ubyte[4] tail_bytes
     uword carrier_lost
     bool carrier_pending
+    bool drain_cutoff
     uword scanned
     ubyte dot_state
 
     ; Scan only newly received bytes. 0 means start of line, 1 a dot,
     ; 2 a dot followed by CR, and 3 any other position in a line.
-    sub scan_terminator() {
-        while scanned<length {
-            ubyte value=@(page+scanned)
+    sub scan_terminator(uword buffer, uword size) {
+        while scanned<size {
+            ubyte value=@(buffer+scanned)
             scanned++
             if value==10 {
                 if dot_state==1 or dot_state==2 {
                     terminated=true
-                    length=scanned
                     return
                 }
                 dot_state=0
@@ -144,38 +146,59 @@ gopher {
     }
 
     sub close() {
+        void, void = x16net.set_timeout(3,0)
         close_status, void = x16net.disconnect()
+        void, void = x16net.set_timeout($80,0)
     }
 
     sub fetch() -> bool {
         length=0 count=0 truncated=false terminated=false
         received=0 tail_size=0 receive_status=0 close_status=0 uart_lsr=0 uart_msr=0
-        scanned=0 dot_state=0
+        scanned=0 dot_state=0 drain_cutoff=false
         if not begin(true) { receive_status=status trace_receive("REQUEST FAILED") return false }
+        uword drain_started=0
         repeat {
             uword transferred
+            uword destination=page+length
             ubyte chunk=min(32,CAPACITY-length) as ubyte
-            status, transferred, failed=x16net.read(chunk,page+length)
-            length+=transferred
-            received=length
+            if length==CAPACITY {
+                destination=overflow_buffer
+                chunk=min(32,RECEIVE_LIMIT-received) as ubyte
+            }
+            status, transferred, failed=x16net.read(chunk,destination)
             if transferred!=0 {
                 last_byte=cbm.RDTIM16()
                 carrier_pending=false
-                scan_terminator()
+                received+=transferred
+                if length<CAPACITY {
+                    length+=transferred
+                    scan_terminator(page,length)
+                    if terminated { length=scanned }
+                    else if length==CAPACITY { drain_started=last_byte }
+                } else {
+                    truncated=true
+                    scanned=0
+                    scan_terminator(overflow_buffer,transferred)
+                }
+                record_tail(destination,transferred)
                 if status==x16net.ERR_IOERR { break }
                 if terminated { status=0 break }
             }
-            if length==CAPACITY { truncated=true break }
             if status==x16net.ERR_EOF {
                 if end_of_carrier() { break }
             } else if status!=0 and status!=x16net.ERR_AGAIN { break }
             else { carrier_pending=false }
             if cbm.GETIN2()==27 { status=66 break }
             uword now=cbm.RDTIM16()
+            if length==CAPACITY and (received==RECEIVE_LIMIT or now-drain_started>=600) {
+                truncated=true
+                drain_cutoff=true
+                status=0
+                break
+            }
             if now-last_byte>1800 or now-started>18000 { status=65 break }
         }
         receive_status=status
-        record_tail()
         void, uart_lsr, uart_msr, void=x16net.status()
         trace_receive("RECEIVE END / HANGUP BEGIN")
         close()
@@ -192,7 +215,7 @@ gopher {
         gtrace.finish()
         if status==x16net.ERR_EOF or status==x16net.ERR_AGAIN { status=0 }
         if status==0 and close_status!=0 { status=70 }
-        if status==0 and not (terminated or truncated) { status=69 }
+        if status==0 and not (terminated or drain_cutoff) { status=69 }
         return status==0
     }
 
@@ -208,6 +231,8 @@ gopher {
         gtrace.number(uart_msr)
         gtrace.field(" dot=")
         gtrace.number(terminated as ubyte)
+        gtrace.field(" drain_cutoff=")
+        gtrace.number(drain_cutoff as ubyte)
         gtrace.field(" tail=")
         ubyte i=0
         while i<tail_size {
@@ -222,25 +247,37 @@ gopher {
         kind='1'
         count=0 truncated=false terminated=false
         close_status=0 receive_status=0 uart_lsr=0 uart_msr=0
-        length=0 received=0 scanned=0 dot_state=0
+        length=0 received=0 scanned=0 dot_state=0 tail_size=0
         if not diskio.f_open("weather.gph") { status=71 return false }
         length=diskio.f_read(page,CAPACITY)
         diskio.f_close()
         received=length
-        record_tail()
-        scan_terminator()
+        record_tail(page,length)
+        scan_terminator(page,length)
+        if terminated { length=scanned }
         index_page()
         if terminated { status=0 return true }
         status=71
         return false
     }
 
-    sub record_tail() {
-        tail_size=min(4,received) as ubyte
-        ubyte i=0
-        while i<tail_size {
-            tail_bytes[i]=@(page+received-tail_size+i)
-            i++
+    sub record_tail(uword buffer, uword size) {
+        if size>=4 {
+            tail_size=4
+            for i in 0 to 3 { tail_bytes[lsb(i)]=@(buffer+size-4+i) }
+        } else {
+            uword i=0
+            while i<size {
+                if tail_size==4 {
+                    tail_bytes[0]=tail_bytes[1]
+                    tail_bytes[1]=tail_bytes[2]
+                    tail_bytes[2]=tail_bytes[3]
+                    tail_size=3
+                }
+                tail_bytes[tail_size]=@(buffer+i)
+                tail_size++
+                i++
+            }
         }
     }
 
@@ -253,7 +290,7 @@ gopher {
         while source<length {
             if start_line and @(page+source)=='.' {
                 if source+1<length and @(page+source+1)=='.' { source++ }
-                else if terminated and (source+2==length or source+3==length and @(page+source+1)==13) { break }
+                else if terminated and not truncated and (source+2==length or source+3==length and @(page+source+1)==13) { break }
             }
             ubyte value=@(page+source)
             source++

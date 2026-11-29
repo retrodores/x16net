@@ -28,7 +28,7 @@ main {
         check(gopher.fetch() and gopher.count==3 and gopher.lines[lsb(1)]==81 and gopher.lines[lsb(2)]==161,"text uses all 80 columns without extra wrapped rows")
         void gopher.copy(&gopher.selector,"/large",256)
         gopher.kind='0'
-        check(gopher.fetch() and gopher.truncated and gopher.length<=8192,"oversized page is bounded")
+        check(gopher.fetch() and gopher.truncated and gopher.terminated and gopher.received>41000 and gopher.length<=8192,"oversized page is bounded")
         void gopher.copy(&gopher.selector,"/missing-dot",256)
         check(not gopher.fetch() and gopher.status==69 and gopher.count==1 and not gopher.terminated,"unterminated response preserves partial rows")
         void gopher.copy(&gopher.selector,"/bad-menu",256)

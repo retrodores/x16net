@@ -32,7 +32,9 @@ def serve():
                 elif request==b'/search\tneedle\r\n': data=f'9Found\t/binary\t127.0.0.1\t{port}\r\n.\r\n'.encode()
                 elif request==b'/binary\r\n': data=payload
                 elif request==b'/wide\r\n': data=b'a'*80+b'\r\n'+b'b'*81+b'\r\n.\r\n'
-                elif request==b'/large\r\n': data=b'x'*9000+b'\r\n.\r\n'
+                elif request==b'/large\r\n':
+                    capture=os.environ.get('GOPHER_LARGE_CAPTURE')
+                    data=Path(capture).read_bytes() if capture else b'x'*41000+b'\r\n.\r\n'
                 elif request==b'/missing-dot\r\n': data=b'partial text\r\n'
                 elif request==b'/bad-menu\r\n': data=b'1Missing fields\r\n1Bad port\t/\thost\t65536\r\n1Bad host\t/\t\t70\r\n.\r\n'
                 elif request==b'/groundhog\r\n':

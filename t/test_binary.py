@@ -378,6 +378,24 @@ class BinaryTests(unittest.TestCase):
         self.assertIn((4,0x26),m.uart.writes)
         self.assertEqual(m.connect()[0],0)
 
+    def test_disconnect_drains_output_while_dtr_is_low(self):
+        m = Machine()
+        m.connected(b"pending modem output")
+        m.uart.hangup_stuck = True
+        read_register = m.uart.read
+
+        def drop_carrier_after_output_drains(offset):
+            value = read_register(offset)
+            if offset == 0 and not m.uart.reg[4] & 1 and not (m.uart.rx or m.uart.pending):
+                m.uart.carrier = False
+            return value
+
+        m.uart.read = drop_carrier_after_output_drains
+        m.timeout(100)
+        self.assertEqual(m.call("disconnect")[::3], (0, False))
+        self.assertFalse(m.uart.rx)
+        self.assertEqual(m.connect()[0], 0)
+
     def test_disconnect_stuck_carrier_fault_keeps_dtr_low(self):
         m = Machine()
         m.connected()

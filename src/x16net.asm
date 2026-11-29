@@ -504,7 +504,17 @@ disconnect_wait:
     ldx #6
     jsr uart_read
     and #$80
-    bne disconnect_wait
+    beq disconnect_drained
+    ; The modem can be flushing pending output under RTS/CTS. Consume
+    ; bytes while waiting for it to observe DTR and drop carrier.
+    ldx #5
+    jsr uart_read
+    and #1
+    beq disconnect_wait
+    ldx #0
+    jsr uart_read
+    bra disconnect_wait
+disconnect_drained:
     ldx #2
     lda #$87
     jsr uart_write
