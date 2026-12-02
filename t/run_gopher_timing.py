@@ -13,7 +13,7 @@ from gopher_diag_fixture import PAYLOAD, TIMING, digest
 from gopher_diag_decode import TARGETS
 
 
-def run_guest(work, addr=None, port=None):
+def run_guest(work, addr=None, port=None, answer=None, stop="Return TIMING.LOG"):
     command = [os.environ["X16EMU"], "-rom", os.environ["X16ROM"],
                "-sdcard", str(work / "sd.img"), "-serialcard", "-prg",
                str(ROOT / "build/gtiming.prg"), "-run", "-echo", "raw", "-sound", "none"]
@@ -43,7 +43,10 @@ def run_guest(work, addr=None, port=None):
             time.sleep(.4)
             subprocess.run(["xdotool", "type", "--delay", "200", port], check=True)
         subprocess.run(["xdotool", "key", "Return"], check=True)
-        expect("Return TIMING.LOG", 110)
+        if answer:
+            expect("Overwrite and start fresh?", 12)
+            subprocess.run(["xdotool", "key", answer], check=True)
+        expect(stop, 150)
     finally:
         guest.kill()
         guest.wait(timeout=5)
@@ -79,9 +82,13 @@ def test_timing():
             fat = prepare_disk(work)
             run_guest(work, addr, port)
             saved = list(records(mtool("mtype", "-i", fat, "::timing.log")))
-            assert len(saved) == 24, saved
-            for offset, (entry, frame) in enumerate(saved):
-                assert entry == (offset+1, 45+offset//2, 1+offset%2), entry
+            metadata = [item for item in saved if item[0][2] in (9, 10)]
+            assert [item[0][2] for item in metadata] == [9, 10], metadata
+            assert metadata[0][1][7:24] == b"Gopher fixture v1"
+            cases = [item for item in saved if item[0][2] in (1, 2)]
+            assert len(cases) == 24, saved
+            for offset, (entry, frame) in enumerate(cases):
+                assert entry == (offset+3, 45+offset//2, 1+offset%2), entry
                 if offset % 2:
                     assert frame[7:9] == bytes(2) and frame[9] in (0, 6) and frame[10] == 0, frame.hex()
                     assert struct.unpack_from("<HH", frame, 14) == (len(PAYLOAD), digest(PAYLOAD)), frame.hex()
@@ -89,13 +96,44 @@ def test_timing():
             with (work / "fixture.log").open() as log:
                 log.seek(start)
                 observed = [line.split("[",1)[1].split("\\x",1)[0] for line in log]
-            assert observed == [target.split()[1] for target in TARGETS[45:]], observed
+            assert observed == ["/x16net-fixture"] + [target.split()[1] for target in TARGETS[45:]], observed
             config_file = work / "FIXTURE.CFG"
             mtool("mcopy", "-i", fat, str(config_file), "::")
-            run_guest(work)
+            run_guest(work, answer="Return")
             assert f"Fixture IP address or hostname [{addr}]" in screen(work)
             assert f"Fixture TCP port [{port}]" in screen(work)
             assert list(records(mtool("mtype", "-i", fat, "::timing.log"))) == saved
+            # Recreate a crash after pass 45 was journaled. Resume at pass 46.
+            previous = b"".join(frame for _, frame in saved[:4])
+            seed = work / "timing.log"
+            seed.write_bytes(previous)
+            mtool("mcopy", "-o", "-i", fat, str(seed), "::")
+            run_guest(work, answer="Return", stop="Pass 2/12")
+            actual = mtool("mtype", "-i", fat, "::timing.log")
+            assert actual.startswith(previous)
+            # A failed preflight must preserve the journal even after confirming overwrite.
+            old_config = work / "fixture.cfg"
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen()
+                old_config.write_text(f"@127.0.0.1:{listener.getsockname()[1]}\n")
+                mtool("mcopy", "-o", "-i", fat, str(old_config), "::")
+                import threading
+                seen = []
+                def legacy():
+                    peer, _ = listener.accept()
+                    with peer:
+                        seen.append(peer.makefile("rb").readline())
+                worker = threading.Thread(target=legacy, daemon=True)
+                worker.start()
+                run_guest(work, answer="y", stop="No fixture reply.")
+                worker.join(3)
+                assert seen == [b"/x16net-fixture\r\n"], seen
+                assert mtool("mtype", "-i", fat, "::timing.log") == actual
+            mtool("mcopy", "-o", "-i", fat, str(config_file), "::")
+            run_guest(work, answer="y", stop="Pass 1/12")
+            new_journal = mtool("mtype", "-i", fat, "::timing.log")
+            assert not any(entry[2] == 2 for entry, _ in records(new_journal)), new_journal
             print("ok - Manual IP and port, invalid port rejection, twelve passes, and defaults on resume.")
         finally:
             server.terminate()

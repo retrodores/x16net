@@ -2,6 +2,8 @@
 %import syslib
 %import diskio
 %import conv
+%import gopher_log
+%import textio
 
 ; Each checkpoint is a complete append and CLOSE, so resetting the X16
 ; preserves the last completed record. Only the browser enables this.
@@ -19,6 +21,8 @@ gtrace {
         enabled=true
         if diskio.f_open(filename) {
             diskio.f_close()
+            txt.print("GOPHER.LOG exists. ")
+            if glog.overwrite() and not glog.create("@0:gopher.log,S,W") { failed=true return }
         } else if diskio.f_open_w(filename) {
             diskio.f_close_w()
         } else {

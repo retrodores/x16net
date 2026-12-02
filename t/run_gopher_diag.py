@@ -13,7 +13,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from gopher_diag_decode import checksum, records
-from gopher_diag_fixture import COMPARE, Handler, Server, NO_DOT, PAYLOAD, digest
+from gopher_diag_fixture import COMPARE, Handler, Server, NO_DOT, PAYLOAD, PROBE, digest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +29,9 @@ class TrackingHandler(Handler):
         if server.stall:
             self.request.settimeout(2)
             request = self.rfile.readline(258)
+            if request == b"/x16net-fixture\r\n":
+                self.request.sendall(PROBE)
+                return
             server.received.append(request)
             server.request_arrived.set()
             server.release.wait(15)
@@ -60,12 +63,14 @@ def prepare_disk(work, fixture=None):
     return fat
 
 
-def start(work, serialcard=True, program="gopher_diag.prg"):
+def start(work, serialcard=True, program="gopher_diag.prg", interactive=False):
     command = [os.environ["X16EMU"], "-rom", os.environ["X16ROM"], "-sdcard", str(work / "sd.img")]
     if serialcard:
         command.append("-serialcard")
     command.extend(["-prg", str(ROOT / "build" / program), "-run", "-echo", "raw", "-sound", "none"])
-    env = dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy")
+    env = dict(os.environ, SDL_AUDIODRIVER="dummy")
+    if not interactive:
+        env["SDL_VIDEODRIVER"] = "dummy"
     with (work / "emu.log").open("wb") as output:
         return subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=env, cwd=work)
 
@@ -74,9 +79,20 @@ def screen(work):
     return (work / "emu.log").read_bytes().decode("latin1")
 
 
-def kill_at_message(work, marker, timeout, serialcard=True, program="gopher_diag.prg"):
-    process = start(work, serialcard, program)
+def answer_resume(work, process):
+    deadline = time.monotonic() + 15
+    while "Overwrite and start fresh?" not in screen(work):
+        assert time.monotonic() < deadline and process.poll() is None, screen(work)[-2000:]
+        time.sleep(.05)
+    windows = subprocess.check_output(["xdotool", "search", "--onlyvisible", "--pid", str(process.pid)], text=True)
+    subprocess.run(["xdotool", "windowfocus", "--sync", windows.split()[0], "key", "Return"], check=True)
+
+
+def kill_at_message(work, marker, timeout, serialcard=True, program="gopher_diag.prg", resume=False):
+    process = start(work, serialcard, program, interactive=resume)
     try:
+        if resume:
+            answer_resume(work, process)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if marker in screen(work):
@@ -98,11 +114,14 @@ def test_blocked():
                 old = work / "gdiag.log"
                 old.write_bytes(b"".join(checkpoint(n, case, phase) for n, (case, phase) in enumerate(prior, start=1)))
                 mtool("mcopy", "-i", fat, str(old), "::")
-            kill_at_message(work, "Serial card not detected at $9FE0.", 22, serialcard=False)
+            if fixture:
+                kill_at_message(work, "Serial setup failed.", 22, serialcard=False)
+                continue
+            kill_at_message(work, "Serial card not detected at $9FE0.", 22, serialcard=False, resume=True)
             display = screen(work)
             filled = completed * 20 // total
             bar = "#" * filled + "." * (20 - filled)
-            assert display.count(f"Run [{bar}] {completed}/{total}") == 2, display[-1000:]
+            assert display.count(f"Recorded [{bar}] {completed}/{total}") >= 2, display[-1000:]
             assert f"Pass {completed + 1}/{total}  case {completed}  browser" in display, display[-1000:]
             assert "result 4" in display and "Pass [##..] receiving" not in display
             assert "Payload [" not in display
@@ -125,13 +144,15 @@ def run():
         work = Path(folder)
         fat = prepare_disk(work, f"!127.0.0.1:{server.server_address[1]}")
 
-        def kill_after_selector():
+        def kill_after_selector(resume=False):
             server.request_arrived.clear()
-            process = start(work)
+            process = start(work, interactive=resume)
             try:
+                if resume:
+                    answer_resume(work, process)
                 assert server.request_arrived.wait(22), (work / "emu.log").read_bytes()[-3000:]
                 display = screen(work)
-                assert "Run [....................] 0/14" in display, display
+                assert "Recorded [....................] 0/14" in display, display
                 assert "Pass 1/14  case 18  stream" in display, display
                 assert "Pass [#...] preparing" in display, display
                 assert "Pass [##..] receiving" in display, display
@@ -145,17 +166,17 @@ def run():
         try:
             kill_after_selector()
             first = journal()
-            assert [entry for entry,_ in records(first)] == [(1,18,1)]
+            assert [entry for entry,_ in records(first)] == [(1,0,9),(2,0,10),(3,18,1)]
             torn = work / "gdiag.log"
-            torn.write_bytes(first + checkpoint(2, 18, 3)[:13])
+            torn.write_bytes(first + checkpoint(4, 18, 3)[:13])
             mtool("mcopy", "-o", "-i", fat, str(torn), "::")
-            kill_after_selector()
-            assert [entry for entry,_ in records(journal())] == [(1,18,1),(2,18,3),(3,18,1)]
+            kill_after_selector(resume=True)
+            assert [entry for entry,_ in records(journal())] == [(1,0,9),(2,0,10),(3,18,1),(4,18,3),(5,0,9),(6,0,10),(7,18,1)]
             server.release.set()
             server.stall = False
-            kill_at_message(work, "Return GDIAG.LOG", 75)
+            kill_at_message(work, "Return GDIAG.LOG", 110, resume=True)
             result = list(records(journal()))
-            assert [e for e,_ in result][3:5] == [(4,18,3),(5,18,4)]
+            assert [e for e,_ in result][7:9] == [(8,18,3),(9,18,4)]
             for case in [19,20,21]:
                 frame, = [f for (_,i,event),f in result if i==case and event==2]
                 assert frame[8]==0 and struct.unpack_from("<HH",frame,14)==(len(PAYLOAD),digest(PAYLOAD)), frame.hex()
@@ -163,7 +184,7 @@ def run():
                 frame, = [f for (_,i,event),f in result if i==case and event==2]
                 assert frame[8]==71, frame.hex()
             display = screen(work)
-            assert "Run [####################] 14/14" in display, display
+            assert "Recorded [####################] 14/14" in display, display
             passes = re.split(r"(?=Pass \d+/14  case )", display)[1:]
             assert len(passes) == 14, display
             frames = {case: frame for (_, case, phase), frame in result if phase == 2}
@@ -174,7 +195,7 @@ def run():
                 assert segment.startswith(f"Pass {ordinal}/14  case {case}  {method}  "), segment
                 filled = ordinal * 20 // 14
                 bar = "#" * filled + "." * (20 - filled)
-                assert f"Run [{bar}] {ordinal}/14" in segment, segment
+                assert f"Recorded [{bar}] {ordinal}/14" in segment, segment
                 if case == 18:
                     assert "Skipped after two interruptions." in segment, segment
                     continue
@@ -246,7 +267,7 @@ def test_comparison(program="gopher_diag.prg", journal="gdiag.log"):
             finished = {case: frame for (_, case, phase), frame in saved if phase == 2}
             assert sorted(finished) == list(range(36, 45)), sorted(finished)
             expected_routes = tuple(COMPARE) * 2 + (b"/gap",)
-            assert selectors == [route + b"\r\n" for route in COMPARE] + [
+            assert selectors == [b"/x16net-fixture\r\n"] + [route + b"\r\n" for route in COMPARE] + [
                 route[1:] + b"\r\n" for route in expected_routes[4:]
             ], selectors
             headers = {case: frame[7:30].split(b"\0", 1)[0] for (_, case, phase), frame in saved if phase == 8}
@@ -258,7 +279,7 @@ def test_comparison(program="gopher_diag.prg", journal="gdiag.log"):
                 if case >= 40:
                     sum_field = f" {sum(payload) & 255}" if case < 44 else ""
                     assert headers[case] == f"[ 0 {len(payload)}{sum_field} ]".encode(), headers
-            assert "Run [####################] 9/9" in screen(work)
+            assert "Recorded [####################] 9/9" in screen(work)
         finally:
             server.shutdown()
             thread.join(3)

@@ -4,6 +4,8 @@
 %import gopher_address
 %import gopher_packet
 %import gopher_atget
+%import gopher_log
+%import gopher_fixture_contract
 %import diskio
 %import syslib
 %memtop $8000
@@ -38,9 +40,10 @@ main {
     ubyte index
     ubyte ordinal
     ubyte completed
+    bool[LIMIT] passed_cases
+    ubyte passed
     ubyte total
     str[] stage_names=["", "ATX1S40=16S45=0", "AT&D", "AT&M", "ATF3", "first XON poll"]
-    str create_name="gdiag.log,S,W"
     bool local
     bool fixture_only
     bool comparison
@@ -51,8 +54,11 @@ main {
     uword sequence
     uword log=memory("diag_log", 543, 0)
     uword record=memory("diag_record", 32, 0)
-    str log_name="gdiag.log"
+    ubyte[12] log_name
     bool identity_saved
+    bool journal_exists
+    bool replace_journal
+    bool session_saved
     str append_name="gdiag.log,S,A"
 
     sub start() {
@@ -91,19 +97,40 @@ main {
             return
         }
         gopher.wait_for_carrier=comparison_only()==2
+        if comparison_only()==2 { void gopher.copy(&log_name,"timing.log",12) }
+        else if comparison_only()!=0 { void gopher.copy(&log_name,"compare.log",12) }
+        else { void gopher.copy(&log_name,"gdiag.log",12) }
         if not recover() { disk_error() return }
-        if not local { txt.print("Live servers only. See START-HERE.md for the LAN fixture.\n") }
-        else {
-            txt.print("LAN fixture ")
-            txt.print(&fixture)
-            txt.nl()
+        tally()
+        if journal_exists {
+            txt.print(&log_name)
+            txt.print(" exists. ")
+            run_bar()
+            replace_journal=glog.overwrite()
+            if not replace_journal and completed==total { finished() return }
         }
-        for index in 0 to LIMIT-1 {
-            if selected(index) {
-                total++
-                if phases[index]==FINISHED or phases[index]==SKIPPED { completed++ }
+        if local and not check_fixture() { return }
+        if replace_journal {
+            if comparison_only()==2 {
+                if not glog.create("@0:timing.log,S,W") { disk_error() return }
+            } else if comparison_only()!=0 {
+                if not glog.create("@0:compare.log,S,W") { disk_error() return }
+            } else if not glog.create("@0:gdiag.log,S,W") { disk_error() return }
+            sequence=0
+            for index in 0 to LIMIT-1 {
+                phases[index]=0
+                retries[index]=0
+                passed_cases[index]=false
             }
+        } else if not journal_exists {
+            if comparison_only()==2 {
+                if not glog.create("timing.log,S,W") { disk_error() return }
+            } else if comparison_only()!=0 {
+                if not glog.create("compare.log,S,W") { disk_error() return }
+            } else if not glog.create("gdiag.log,S,W") { disk_error() return }
         }
+        tally()
+        if not local { txt.print("Live servers only. See START-HERE.md for the LAN fixture.\n") }
         run_bar()
         for index in 0 to LIMIT-1 {
             if not selected(index) { continue }
@@ -144,6 +171,20 @@ main {
             zget.header[0]=0
             zget.announced=$ffff
             zget.announced_sum=$ffff
+            if not session_saved {
+                session_saved=true
+                if local {
+                    if not save_text(0,9,&fixture_contract.identity) { disk_error() return }
+                    ubyte part=0
+                    uword cursor=&fixture
+                    while @(cursor)!=0 {
+                        if not save_text(part,10,cursor) { disk_error() return }
+                        ubyte written=0
+                        while written<23 and @(cursor)!=0 { cursor++ written++ }
+                        part++
+                    }
+                }
+            }
             phase=STARTED
             if not save() { disk_error() return }
             txt.print("Pass [#...] preparing\n")
@@ -197,7 +238,10 @@ main {
             }
             txt.print("Pass [####] recorded\n")
             stats()
-            if phase==FINISHED { completed++ }
+            if phase==FINISHED {
+                completed++
+                if case_passed(index,outcome,gopher.received,gopher.diag_sum) { passed++ }
+            }
             run_bar()
             if phase==CANCELLED { txt.print("Stopped. Relaunch to resume.\n") return }
             if prepare_status!=0 {
@@ -208,6 +252,80 @@ main {
             }
         }
         if not verify_journal() { disk_error() return }
+        finished()
+    }
+
+    sub tally() {
+        total=0 completed=0 passed=0
+        for ubyte which in 0 to LIMIT-1 {
+            if selected(which) {
+                total++
+                if phases[which]==FINISHED or phases[which]==SKIPPED { completed++ }
+                if passed_cases[which] { passed++ }
+            }
+        }
+    }
+
+    sub case_passed(ubyte which, ubyte status, uword size, uword sum) -> bool {
+        if which>=45 { return status==0 and size==fixture_contract.FULL_BYTES and sum==fixture_contract.FULL_SUM }
+        if which>=36 and which<40 {
+            ubyte route=which-36
+            return status==0 and size==fixture_contract.compare_size[route] and sum==fixture_contract.compare_sum[route]
+        }
+        if which>=18 and which<32 {
+            if which==28 or which==29 { return status==69 and size==fixture_contract.SHORT_BYTES and sum==fixture_contract.SHORT_SUM }
+            if which==26 or which==27 { return status==69 and size==fixture_contract.NODOT_BYTES and sum==fixture_contract.NODOT_SUM }
+            return status==0 and size==fixture_contract.FULL_BYTES and sum==fixture_contract.FULL_SUM
+        }
+        return status==0
+    }
+
+    sub check_fixture() -> bool {
+        repeat {
+            txt.print("Checking Gopher fixture at ")
+            txt.print(&fixture) txt.nl()
+            gopher.diag_reset()
+            bool prepared=gopher.initialize_diag()
+            bool replied=false
+            if prepared {
+                void gopher.copy(&gopher.endpoint,&fixture,128)
+                void gopher.copy(&gopher.selector,&fixture_contract.probe,256)
+                replied=gopher.fetch()
+            }
+            if gopher.diag_loaded {
+                void,void=x16net.shutdown()
+                uword mark=cbm.RDTIM16()
+                while cbm.RDTIM16()-mark<75 { }
+            }
+            if replied and gopher.received==fixture_contract.PROBE_BYTES and gopher.diag_sum==fixture_contract.PROBE_SUM {
+                txt.print("Fixture compatible. ") txt.print(&fixture_contract.identity) txt.nl()
+                return true
+            }
+            if not prepared { txt.print("Serial setup failed. Status ") txt.print_ub(gopher.status) txt.nl() }
+            else if gopher.received==0 { txt.print("No fixture reply. Check address, port and server version.\n") }
+            else { txt.print("Incompatible fixture response. Use the matching server.\n") }
+            txt.print("R retry, E edit, ")
+            if comparison_only()==0 and not comparison and not fixture_only {
+                txt.print("L live servers only, ")
+            }
+            txt.print("Esc quit.\n")
+            repeat {
+                ubyte key=txt.waitkey()
+                if key==27 { return false }
+                if key=='r' or key=='R' { break }
+                if key=='e' or key=='E' {
+                    if not timing_address() { return false }
+                    break
+                }
+                if (key=='l' or key=='L') and comparison_only()==0 and not comparison and not fixture_only {
+                    local=false
+                    return true
+                }
+            }
+        }
+    }
+
+    sub finished() {
         if comparison_only()==2 { txt.print("Finished. Return TIMING.LOG.\n") }
         else if comparison_only()!=0 { txt.print("Finished. Return COMPARE.LOG.\n") }
         else { txt.print("Finished. Return GDIAG.LOG.\n") }
@@ -216,7 +334,7 @@ main {
     sub timing_address() -> bool {
         ; Reuse the disk scratch buffer until the journal is opened.
         repeat {
-            bool saved=comparison and gaddress.split(&fixture)
+            bool saved=gaddress.split(&fixture)
             txt.print("Fixture IP address or hostname")
             if saved {
                 txt.print(" [")
@@ -313,12 +431,14 @@ main {
     }
 
     sub run_bar() {
-        txt.print("Run ")
+        txt.print("Recorded ")
         bar(completed,total)
         txt.spc()
         txt.print_ub(completed)
         txt.chrout(47)
         txt.print_ub(total)
+        txt.print("  Passed ")
+        txt.print_ub(passed)
         txt.nl()
     }
 
@@ -449,21 +569,10 @@ main {
     }
 
     sub recover() -> bool {
-        bool opened
-        if comparison_only()==2 { opened=diskio.f_open("timing.log") }
-        else if comparison_only()!=0 { opened=diskio.f_open("compare.log") }
-        else { opened=diskio.f_open(log_name) }
-        if not opened {
-            if comparison_only()==2 { cbm.SETNAM(14,"timing.log,S,W") }
-            else if comparison_only()!=0 { cbm.SETNAM(15,"compare.log,S,W") }
-            else { cbm.SETNAM(13,create_name) }
-            cbm.SETLFS(12,8,12)
-            void cbm.OPEN()
-            if_cs { cbm.CLOSE(12) return false }
-            ubyte open_result=diskio.status_code()
-            cbm.CLOSE(12)
-            return open_result==0 and diskio.status_code()==0
-        }
+        journal_exists=diskio.f_open(&log_name)
+        ; f_open consumes the DOS status. An exclusive create below handles
+        ; a missing file and refuses to replace an unreadable existing file.
+        if not journal_exists { return true }
         uword carried=0
         uword bytes_read=0
         repeat {
@@ -479,11 +588,12 @@ main {
                     ubyte which=@(ptr+5)
                     ubyte event=@(ptr+6)
                     uword serial=mkword(@(ptr+4),@(ptr+3))
-                    if (event==MODEM_INFO or event==FETCH_HEADER) and serial>sequence {
+                    if (event>=MODEM_INFO and event<=10) and serial>sequence {
                         sequence=serial
                     } else if which<LIMIT and event>=STARTED and event<=BLOCKED and serial>sequence {
                         sequence=serial
                         phases[which]=event
+                        passed_cases[which]=event==FINISHED and case_passed(which,@(ptr+8),mkword(@(ptr+15),@(ptr+14)),mkword(@(ptr+17),@(ptr+16)))
                         if event==INTERRUPTED { retries[which]++ }
                     }
                     pos+=32
@@ -550,6 +660,9 @@ main {
     }
 
     sub append_record() -> bool {
+        @(record)=$47
+        @(record+1)=$44
+        @(record+2)=$31
         store_word(30,checksum(record))
         if comparison_only()==2 { cbm.SETNAM(14,"timing.log,S,A") }
         else if comparison_only()!=0 { cbm.SETNAM(15,"compare.log,S,A") }

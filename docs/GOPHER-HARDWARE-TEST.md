@@ -1,6 +1,6 @@
 # X16 Gopher hardware follow-up
 
-This kit contains the updated browser, the matching x16net library, a restartable timing diagnostic, and the Perl fixture server. Use the 8 MHz X16 with the TexElec serial card and ZiModem already connected to Wi-Fi.
+This kit contains the updated browser, the matching x16net library, a restartable timing diagnostic, and the Perl fixture server. Keep the server script with its matching `fixture.json`. If using the launcher server, select the fixture version bundled with these PRGs. Use the 8 MHz X16 with the TexElec serial card and ZiModem already connected to Wi-Fi.
 
 ## Start the fixture on Windows
 
@@ -36,6 +36,15 @@ The twelve passes use the same 4,867-byte page with checksum 33,302. Each timing
 | `/timing-gap-close` | 750 ms | 750 ms |
 
 The diagnostic waits for the server to close and saves the outcome of each pass to `TIMING.LOG`. If it freezes or you press Esc, relaunch in the same directory to resume. The journal skips a pass after two interruptions.
+
+If a journal already exists, the program shows its progress and asks if you
+want to overwrite it. Press **Y** to start fresh, or **N** / **Enter** to
+resume. A completed run exits if you decline. The program checks the fixture
+before changing the existing journal. A browser session appends when you
+decline to overwrite.
+
+The kit also includes `GCOMPARE.PRG` and `GDIAG.PRG`. GCOMPARE uses an
+`@host:port` line in `FIXTURE.CFG`. GDIAG can run without a local fixture.
 
 ## Try the browser
 

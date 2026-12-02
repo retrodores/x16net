@@ -39,6 +39,9 @@ See [source acknowledgments](docs/SOURCES.md) for the full references.
   checks, reproducible binary checks, compiled Prog8 ABI smoke testing, and
   full-emulator TCP integration on Linux and Windows.
 
+The [Gopher diagnostics](diagnostics/gopher/README.md) include a restartable
+hardware timing test and a versioned fixture shared with the Windows launcher.
+
 The Gopher parser lives in the demo application. No HTTP parser, TLS/HTTPS, UDP, concurrent sockets, IRQ driver,
 Wi-Fi provisioning, or full serial-card emulator is bundled in this library.
 TCP/IP and DNS are supplied by the ESP32's installed Zimodem firmware.

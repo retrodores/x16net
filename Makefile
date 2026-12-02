@@ -45,3 +45,10 @@ gopher-comparison: all
 .PHONY: gopher-timing
 gopher-timing: all
 	$(PROG8C) -target cx16 -o $(BUILD)/gtiming.prg -srcdirs prog8 -srcdirs examples -D GDIAG_COMPARE_ONLY=2 examples/gopher_diag.p8
+
+.PHONY: gopher-kit fixture-check
+fixture-check:
+	$(PYTHON) tools/generate_gopher_fixture.py | diff -u examples/gopher_fixture_contract.p8 -
+
+gopher-kit: fixture-check examples gopher-diagnostic gopher-comparison gopher-timing
+	$(PYTHON) tools/package_gopher_kit.py

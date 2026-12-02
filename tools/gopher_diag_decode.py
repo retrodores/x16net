@@ -66,6 +66,12 @@ def main():
     data = parser.parse_args().journal.read_bytes()
     count = 0
     for (serial, case, phase), frame in records(data):
+        if phase in (9, 10):
+            count += 1
+            value = frame[7:30].split(b"\x00", 1)[0].decode("ascii", errors="replace")
+            label = "fixture" if phase == 9 else f"endpoint part {case + 1}"
+            print(f"{serial:03}  {label}: {value}")
+            continue
         if phase == 7:
             count += 1
             value = frame[7:30].split(b"\x00", 1)[0].decode("ascii", errors="replace")

@@ -74,6 +74,10 @@ jobs:
       - run: sh tools/fetch-prog8.sh && sh tools/fetch-emulator.sh
       - name: Compile every example and build distribution
         run: make package PROG8C="$PWD/.tools/prog8c"
+      - name: Build Gopher diagnostic kit and verify fixture bytes
+        run: |
+          make gopher-kit PROG8C="$PWD/.tools/prog8c"
+          PYTHONPATH=tools python t/test_gopher_fixture.py
       - name: Load and call standalone binary from compiled Prog8
         env:
           X16EMU: ${{ github.workspace }}/.tools/x16emu-r49/x16emu
@@ -88,6 +92,7 @@ jobs:
           name: x16net-build
           path: |
             build/*.tar.gz
+            build/X16-Gopher-Diagnostics.zip
             build/*.prg
             build/x16net.bin
             build/x16net.labels

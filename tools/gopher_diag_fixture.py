@@ -10,6 +10,7 @@ PAYLOAD = b"".join(
 ) + b".\r\n"
 
 
+PROBE = b"iX16NET GOPHER FIXTURE 1\t\tinvalid\t0\r\n.\r\n"
 NO_DOT = PAYLOAD[:-3]
 SHORT = NO_DOT[:-76]
 
@@ -48,6 +49,9 @@ class Handler(socketserver.StreamRequestHandler):
             if self.server.log_requests:
                 print(f"{self.client_address[0]} selector {selector!r}", flush=True)
             if selector.endswith(b"\r\n"):
+                if route == b"/x16net-fixture":
+                    self.request.sendall(PROBE)
+                    return
                 if route in TIMING:
                     gap, hold = TIMING[route]
                     if gap:
