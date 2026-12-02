@@ -2,6 +2,7 @@
 %import textio
 %import syslib
 %import gopher_view
+%import gopher_address
 %memtop $8000
 
 ; X16-only Gopher browser using the standalone x16net binary.
@@ -12,7 +13,15 @@ main {
     ubyte depth = 0
     uword history = memory("gopher_history", 3080, 0)
     ubyte[128] input
-    ubyte[128] pending_endpoint
+    ubyte[128] location_endpoint
+    const ubyte RELOAD=0
+    const ubyte FOLLOW=1
+    const ubyte BACK=2
+    const ubyte GO=3
+    uword old_target=memory("gopher_old_target",385,0)
+    ubyte pending_action
+    bool retry_pending
+    bool have_page
 
     sub start() {
         void gopher.copy(&gopher.endpoint, "gopher.floodgap.com:70", 128)
@@ -31,15 +40,15 @@ main {
         network_ready = true
         gopher.selector[lsb(0)] = 0
         if not location() { shutdown() return }
-        fetch()
+        fetch(GO)
         repeat {
             ubyte key = txt.waitkey()
             when key {
                 'q', 'Q' -> break
-                'g', 'G' -> { if location() { depth = 0 fetch() } }
-                'r', 'R' -> fetch()
+                'g', 'G' -> { if location() { fetch(GO) } }
+                'r', 'R' -> { if retry_pending { fetch(pending_action) } else { fetch(RELOAD) } }
                 'd', 'D' -> gview.diagnostics()
-                'b', 'B', 157 -> { if depth > 0 { history_pop() fetch() } }
+                'b', 'B', 157 -> { if depth > 0 { fetch(BACK) } }
                 13 -> open_item()
                 else -> gview.move(key)
             }
@@ -58,9 +67,14 @@ main {
     }
 
     sub input_line(ubyte maximum) -> bool {
+        return edit_line(maximum,0)
+    }
+
+    sub edit_line(ubyte maximum, uword hint) -> bool {
         ubyte size = 0
         input[lsb(0)] = 0
-        gview.input_echo(&input, size)
+        if hint!=0 { gview.input_echo(hint,0) }
+        else { gview.input_echo(&input,size) }
         repeat {
             ubyte key = txt.waitkey()
             if key == 27 { gview.footer() return false }
@@ -72,54 +86,43 @@ main {
                 size++
             }
             input[lsb(size)] = 0
-            gview.input_echo(&input, size)
+            if size==0 and hint!=0 { gview.input_echo(hint,0) }
+            else { gview.input_echo(&input,size) }
         }
-    }
-
-    sub valid_endpoint(uword source) -> bool {
-        ubyte i = 0
-        ubyte c
-        while @(source+i) != 0 and @(source+i) != ':' {
-            c = @(source+i)
-            if not (c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or
-                    c >= '0' and c <= '9' or c in ['-', '.']) { return false }
-            i++
-            if i >= 94 { return false }
-        }
-        if i == 0 or @(source+i) != ':' { return false }
-        i++
-        uword port = 0
-        ubyte digits = 0
-        while @(source+i) != 0 {
-            c = @(source+i)
-            if c < '0' or c > '9' or digits == 5 { return false }
-            if port > 6553 or port == 6553 and c > '5' { return false }
-            port = port*10 + (c-'0')
-            digits++
-            i++
-        }
-        return port > 0 and digits > 0 and i <= 95
     }
 
     sub location() -> bool {
         repeat {
-            gview.message("Host:port only, e.g. sdf.org:70 (Enter keeps current; Esc cancels):", false)
+            void gaddress.split(&gopher.endpoint)
+            gview.message("IP address or hostname (Enter keeps current, Esc cancels)",false)
             if not input_line(95) { return false }
-            if input[lsb(0)] == 0 {
-                void gopher.copy(&pending_endpoint, &gopher.endpoint, 128)
+            if input[0]==0 { break }
+            ; Continue to accept an explicitly typed host:port shortcut.
+            if gaddress.split(&input) { goto selector_prompt }
+            if gaddress.valid_host(&input) {
+                void gopher.copy(&gaddress.host,&input,94)
+                void gopher.copy(&gaddress.port,"70",6)
                 break
             }
-            if valid_endpoint(&input) {
-                void gopher.copy(&pending_endpoint, &input, 128)
-                break
-            }
-            notice("Use host:port with no URL or /path. Enter the selector separately.")
+            notice("Enter an IPv4 address or hostname.")
         }
+        repeat {
+            gview.message("TCP port (Enter keeps default, Esc cancels)",false)
+            if not edit_line(gaddress.PORT_MAX+1,&gaddress.port) { return false }
+            if input[0]==0 and gaddress.port_fits(&gaddress.port) { break }
+            if gaddress.valid_port(&input) and gaddress.port_fits(&input) {
+                void gopher.copy(&gaddress.port,&input,6)
+                break
+            }
+            notice("Use port 1 to 65535. Host:port can be up to 95 characters.")
+        }
+selector_prompt:
+        gaddress.compose(&location_endpoint)
         gview.message("Selector (Enter for root; Esc cancels):", false)
         if not input_line(127) { return false }
-        void gopher.copy(&gopher.endpoint, &pending_endpoint, 128)
-        void gopher.copy(&gopher.selector, &input, 256)
-        gopher.kind = '1'
+        void gopher.copy(&gopher.next_endpoint, &location_endpoint, 128)
+        void gopher.copy(&gopher.next_selector, &input, 256)
+        gopher.next_kind = '1'
         return true
     }
 
@@ -140,19 +143,61 @@ main {
         gtrace.finish()
     }
 
-    sub fetch() {
+    sub fetch(ubyte action) {
+        save_target(old_target)
+        if action==BACK { load_target(history+(depth-1)*385) }
+        if action==GO or action==FOLLOW { gopher.use_target() }
+        uword old_length=gopher.length
+        bool old_truncated=gopher.truncated
+        bool old_terminated=gopher.terminated
+        if have_page { save_page() }
         trace_target("FETCH BEGIN")
         gview.busy("Loading... Esc cancels.")
-        bool okay = gopher.fetch()
-        gview.message("Drawing received page...", false)
+        bool okay=gopher.fetch_page(have_page)
+        retry_pending=not okay
+        pending_action=action
+        if okay {
+            if action==FOLLOW { history_push() }
+            if action==BACK { depth-- }
+            if action==GO { depth=0 }
+        } else if have_page {
+            restore_page()
+            gopher.length=old_length
+            gopher.truncated=old_truncated
+            gopher.terminated=old_terminated
+            load_target(old_target)
+            gview.refresh()
+            trace_result("PREVIOUS PAGE RESTORED status=")
+            error()
+            gview.message("R retries. Enter follows the selected link. B goes back.",true)
+            return
+        }
+        have_page=okay or gopher.count>0
+        gview.message("Drawing received page...",false)
         gtrace.event("DRAW BEGIN")
         gview.new_page()
         trace_result("DRAW END / FETCH END status=")
         if not okay {
             error()
-            void txt.waitkey()
-            gview.footer()
+            gview.message("R retries. G opens another location.",true)
         }
+    }
+
+    ; The standalone browser owns a single user RAM bank for the displayed page.
+    ; Preserve the bank mapping across each copy. UART reads use unbanked RAM.
+    sub save_page() {
+        ubyte bank=@(0)
+        @(0)=2
+        sys.memcopy(gopher.page,$a000,gopher.CAPACITY)
+        @(0)=bank
+    }
+
+    sub restore_page() {
+        ubyte bank=@(0)
+        @(0)=2
+        sys.memcopy($a000,gopher.page,gopher.CAPACITY)
+        @(0)=bank
+        @(gopher.page+gopher.CAPACITY)=0
     }
 
     sub error() {
@@ -170,7 +215,6 @@ main {
             71 -> gview.message("Could not replay WEATHER.GPH.", false)
             else -> gview.message("Transfer failed. Check the host, serial card and connection.", false)
         }
-        gview.message("Press a key to continue.", true)
     }
 
     sub notice(str label) {
@@ -187,18 +231,20 @@ main {
             depth = 7
         }
         uword where = depth*385
-        void gopher.copy(history+where, &gopher.endpoint, 128)
-        void gopher.copy(history+where+128, &gopher.selector, 256)
-        @(history+where+384) = gopher.kind
+        sys.memcopy(old_target, history+where, 385)
         depth++
     }
 
-    sub history_pop() {
-        depth--
-        uword where = depth*385
-        void gopher.copy(&gopher.endpoint, history+where, 128)
-        void gopher.copy(&gopher.selector, history+where+128, 256)
-        gopher.kind = @(history+where+384)
+    sub save_target(uword address) {
+        void gopher.copy(address, &gopher.endpoint, 128)
+        void gopher.copy(address+128, &gopher.selector, 256)
+        @(address+384)=gopher.kind
+    }
+
+    sub load_target(uword address) {
+        void gopher.copy(&gopher.endpoint, address, 128)
+        void gopher.copy(&gopher.selector, address+128, 256)
+        gopher.kind=@(address+384)
     }
 
     sub open_item() {
@@ -206,6 +252,7 @@ main {
         gtrace.start_record("LINK BEGIN row=")
         gtrace.number(gview.selected+1)
         gtrace.finish()
+        retry_pending=false
         if not gopher.target(gview.selected) {
             gtrace.event("LINK REJECTED")
             notice("Informational, unsupported or malformed item.")
@@ -223,9 +270,7 @@ main {
             void gopher.copy(&gopher.next_selector+size+1, &input, 256-size-1)
         }
         if gopher.next_kind in ['0', '1', '7'] {
-            history_push()
-            gopher.use_target()
-            fetch()
+            fetch(FOLLOW)
             return
         }
         gview.message("Save as a NEW file (letters, digits, ._-; max 31; Esc cancels):", false)
@@ -240,7 +285,8 @@ main {
             }
             i++
         }
-        history_push()
+        save_target(old_target)
+        save_page()
         gopher.use_target()
         trace_target("DOWNLOAD BEGIN")
         gview.busy("Downloading... Esc cancels.")
@@ -252,7 +298,8 @@ main {
             gview.message("A partial file may remain. Press a key to continue.", true)
             void txt.waitkey()
         }
-        history_pop()
-        fetch()
+        load_target(old_target)
+        restore_page()
+        gview.refresh()
     }
 }

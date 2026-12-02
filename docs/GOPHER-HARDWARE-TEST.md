@@ -1,0 +1,52 @@
+# X16 Gopher hardware follow-up
+
+This kit contains the updated browser, the matching x16net library, a restartable timing diagnostic, and the Perl fixture server. Use the 8 MHz X16 with the TexElec serial card and ZiModem already connected to Wi-Fi.
+
+## Start the fixture on Windows
+
+Extract the ZIP to a new folder and open CMD there. Run one of these commands and leave CMD open.
+
+| Test | CMD command |
+|---|---|
+| Emulator on the same PC | `perl gopher_diag_fixture.pl --bind 127.0.0.1 --port 0` |
+| Physical X16 over the LAN | `perl gopher_diag_fixture.pl --bind 192.168.0.238 --port 0` |
+
+For a physical X16, replace the example address with the IPv4 address of the PC's active Ethernet or Wi-Fi adapter. Windows picks an available port. Keep the IP and port printed by Perl.
+
+Keep `GOPHER.PRG`, `GTIMING.PRG` and `x16net.bin` together. Copy them into a fresh directory on the physical X16's SD card, or leave them in the extracted folder for the emulator. In X16 For All Time, use **Run once…** on each extracted PRG. Choose R49 with the Serial/Network overlay, turn on **Enable serial card**, and leave the SD image unset to keep the logs beside the PRGs.
+
+## Run the timing passes
+
+Launch `GTIMING.PRG`. On a physical X16, use these commands from the SD directory.
+
+```basic
+LOAD"GTIMING.PRG",8
+RUN
+```
+
+Enter the IP address and the port at the separate prompts. If `FIXTURE.CFG` is present, the prompts show its address and port as defaults. Press Enter to accept each displayed default, or type a new value. Esc cancels setup.
+
+The twelve passes use the same 4,867-byte page with checksum 33,302. Each timing runs three times.
+
+| Selector | Gap after first 185 bytes | Wait before server disconnect |
+|---|---:|---:|
+| `/timing-fast` | 0 ms | 0 ms |
+| `/timing-close` | 0 ms | 750 ms |
+| `/timing-gap` | 750 ms | 0 ms |
+| `/timing-gap-close` | 750 ms | 750 ms |
+
+The diagnostic waits for the server to close and saves the outcome of each pass to `TIMING.LOG`. If it freezes or you press Esc, relaunch in the same directory to resume. The journal skips a pass after two interruptions.
+
+## Try the browser
+
+```basic
+LOAD"GOPHER.PRG",8
+RUN
+```
+
+1. At the IP address or hostname prompt, enter the fixture IP. Enter the printed port at the TCP port prompt. At the selector prompt, type `/lab`.
+2. Press Enter on **Replay the short response**. The server sends exactly 4,476 bytes and the browser should return to the same selected link with an incomplete-response message. Press **R** to try it again.
+3. Press Down and Enter on **Open the full response**. If it loads, press **B** to return to the two-link menu. The real hardware may still truncate the fast response. If this happens, the browser should stay on the menu and respond to keys.
+4. Press **G** to try your usual Floodgap weather and SDF recent-pages links. Enter the hostname, then the port and selector. Press Enter at the port prompt to use the displayed default. Enter at the selector prompt opens the root menu.
+
+Return `TIMING.LOG` and `GOPHER.LOG`. If anything freezes, include the last message you saw on the X16 and any selector lines still visible in CMD.

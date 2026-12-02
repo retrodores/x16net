@@ -8,7 +8,7 @@
 gopher {
     const uword CAPACITY = 8192
     const uword RECEIVE_LIMIT = 60000
-    uword overflow_buffer=memory("gopher_overflow", 32, 0)
+    uword overflow_buffer=memory("gopher_overflow", 256, 0)
     ubyte[128] endpoint
     ubyte[256] selector
     uword page = memory("gopher_page", 8193, 0)
@@ -39,6 +39,65 @@ gopher {
     bool drain_cutoff
     uword scanned
     ubyte dot_state
+    bool diagnostic
+    bool needs_prepare
+    bool wait_for_carrier
+    bool diag_loaded
+    bool diag_first_prepare=true
+    uword diag_sum
+    uword diag_dcd
+    uword diag_after
+    uword diag_last
+    ubyte diag_line_status
+
+    sub diag_reset() {
+        diag_sum=0
+        diag_dcd=$ffff
+        diag_after=0
+        diag_last=$ffff
+        diag_line_status=0
+    }
+
+    sub diag_carrier() {
+        if diag_dcd==$ffff and (@($9fe6)&$80)==0 {
+            diag_dcd=cbm.RDTIM16()-started
+        }
+    }
+
+    sub diag_bytes(uword data, uword size) {
+        for uword i in 0 to size-1 {
+            diag_sum=((diag_sum<<1)|(diag_sum>>15))+@(data+i)
+        }
+    }
+
+    sub diag_progress(uword size) {
+        if diag_dcd!=$ffff { diag_after+=size }
+        diag_last=last_byte-started
+    }
+
+    sub initialize_diag() -> bool {
+        diagnostic=true
+        diag_loaded=false
+        if diskio.load_raw("x16net.bin", $8000)==0 { status=64 return false }
+        if @($8024)!=88 or @($8025)!=49 or @($8026)!=54 or @($8027)!=78 {
+            status=64
+            return false
+        }
+        diag_loaded=true
+        status, failed=x16net.init(4,$9fe0)
+        if failed { return false }
+        if diag_first_prepare {
+            void,void=x16net.shutdown()
+            uword mark=cbm.RDTIM16()
+            while cbm.RDTIM16()-mark<75 { }
+            status,failed=x16net.init(4,$9fe0)
+            if failed { return false }
+            diag_first_prepare=false
+        }
+        void,void=x16net.set_timeout($10,0)
+        status,failed=x16net.prepare()
+        return not failed
+    }
 
     ; Scan only newly received bytes. 0 means start of line, 1 a dot,
     ; 2 a dot followed by CR, and 3 any other position in a line.
@@ -69,6 +128,7 @@ gopher {
         status, failed = x16net.set_timeout($80, 0)
         if failed { return false }
         status, failed = x16net.prepare()
+        needs_prepare=failed
         return not failed
     }
 
@@ -89,7 +149,7 @@ gopher {
             status, failed = x16net.put_byte(value)
             if not failed { return true }
             if status!=x16net.ERR_AGAIN { return false }
-            if cbm.RDTIM16()-since>1800 { status=65 return false }
+            if cbm.RDTIM16()-since>1800 or (diagnostic and cbm.RDTIM16()-since>120) { status=65 return false }
             if cbm.GETIN2()==27 { status=66 return false }
         }
     }
@@ -116,12 +176,22 @@ gopher {
     }
 
     sub begin(bool trace_fetch) -> bool {
-        if trace_fetch { gtrace.event("CONNECT BEGIN") }
+        if trace_fetch and not diagnostic { gtrace.event("CONNECT BEGIN") }
+        if diagnostic { void,void=x16net.set_timeout($10,0) }
+        else if needs_prepare {
+            void,void=x16net.shutdown()
+            uword mark=cbm.RDTIM16()
+            while cbm.RDTIM16()-mark<75 { }
+            if not initialize() { return false }
+        }
         status, failed = x16net.connect(&endpoint)
-        if failed { return false }
+        if failed {
+            if not diagnostic and status!=x16net.ERR_BADARG { needs_prepare=true }
+            return false
+        }
         ; Log before sending any selector bytes. From here to the end of
         ; the receive loop, the UART owns the timing and there is no file I/O.
-        if trace_fetch { gtrace.event("REQUEST AND RECEIVE BEGIN") }
+        if trace_fetch and not diagnostic { gtrace.event("REQUEST AND RECEIVE BEGIN") }
         carrier_pending=false
         started=cbm.RDTIM16()
         last_byte=started
@@ -142,80 +212,113 @@ gopher {
             carrier_pending=true
             return false
         }
+        if diagnostic { return cbm.RDTIM16()-carrier_lost>=90 }
         return cbm.RDTIM16()-carrier_lost>=6
     }
 
     sub close() {
         void, void = x16net.set_timeout(3,0)
         close_status, void = x16net.disconnect()
-        void, void = x16net.set_timeout($80,0)
+        if not diagnostic {
+            if close_status!=0 { needs_prepare=true }
+            void,void=x16net.set_timeout($80,0)
+        }
     }
 
     sub fetch() -> bool {
-        length=0 count=0 truncated=false terminated=false
+        return fetch_page(false)
+    }
+
+    ; When the browser has a page to restore, preserve its row index on failure.
+    sub fetch_page(bool preserve_index) -> bool {
+        length=0 truncated=false terminated=false
+        if not preserve_index { count=0 }
         received=0 tail_size=0 receive_status=0 close_status=0 uart_lsr=0 uart_msr=0
         scanned=0 dot_state=0 drain_cutoff=false
         if not begin(true) { receive_status=status trace_receive("REQUEST FAILED") return false }
         uword drain_started=0
+        bool overflow=false
         repeat {
+            if length==CAPACITY and not overflow {
+                scan_terminator(page,length)
+                if terminated { status=0 break }
+                if diagnostic { diag_bytes(page,length) }
+                record_tail(page,length)
+                overflow=true
+                drain_started=last_byte
+            }
             uword transferred
             uword destination=page+length
-            ubyte chunk=min(32,CAPACITY-length) as ubyte
-            if length==CAPACITY {
+            uword remaining=CAPACITY-length
+            if overflow {
                 destination=overflow_buffer
-                chunk=min(32,RECEIVE_LIMIT-received) as ubyte
+                remaining=RECEIVE_LIMIT-received
             }
-            status, transferred, failed=x16net.read(chunk,destination)
+            if diagnostic { diag_carrier() }
+            ; The ABI uses A=0 for 256 bytes. Stay in assembly for a full block.
+            status, transferred, failed=x16net.read(min(256,remaining) as ubyte,destination)
+            uword now=cbm.RDTIM16()
             if transferred!=0 {
-                last_byte=cbm.RDTIM16()
+                last_byte=now
                 carrier_pending=false
                 received+=transferred
-                if length<CAPACITY {
-                    length+=transferred
-                    scan_terminator(page,length)
-                    if terminated { length=scanned }
-                    else if length==CAPACITY { drain_started=last_byte }
-                } else {
+                if diagnostic { diag_progress(transferred) }
+                if overflow {
                     truncated=true
                     scanned=0
                     scan_terminator(overflow_buffer,transferred)
-                }
-                record_tail(destination,transferred)
-                if status==x16net.ERR_IOERR { break }
-                if terminated { status=0 break }
+                    if diagnostic { diag_bytes(destination,transferred) }
+                    record_tail(destination,transferred)
+                } else { length+=transferred }
             }
+            if status==x16net.ERR_IOERR { break }
+            ; Look for the end marker during a lull. Parsing and the checksum
+            ; for the retained page can wait until the serial data is collected.
+            if not wait_for_carrier and not overflow and now-last_byte>=2 {
+                scan_terminator(page,min(length,scanned+32))
+            }
+            if terminated { status=0 break }
             if status==x16net.ERR_EOF {
                 if end_of_carrier() { break }
             } else if status!=0 and status!=x16net.ERR_AGAIN { break }
             else { carrier_pending=false }
             if cbm.GETIN2()==27 { status=66 break }
-            uword now=cbm.RDTIM16()
-            if length==CAPACITY and (received==RECEIVE_LIMIT or now-drain_started>=600) {
+            if overflow and (received==RECEIVE_LIMIT or now-drain_started>=600) {
                 truncated=true
                 drain_cutoff=true
                 status=0
                 break
             }
-            if now-last_byte>1800 or now-started>18000 { status=65 break }
+            if now-last_byte>600 or now-started>2400 { status=65 break }
         }
         receive_status=status
         void, uart_lsr, uart_msr, void=x16net.status()
-        trace_receive("RECEIVE END / HANGUP BEGIN")
+        if status==x16net.ERR_IOERR { diag_line_status=1 }
         close()
+        if not overflow {
+            if diagnostic and length>0 { diag_bytes(page,length) }
+            record_tail(page,length)
+            if not terminated { scan_terminator(page,length) }
+            if terminated { length=scanned }
+        }
+        trace_receive("RECEIVE END")
         gtrace.start_record("HANGUP END / PARSE BEGIN close=")
         gtrace.number(close_status)
-        gtrace.finish()
-        index_page()
-        gtrace.start_record("PARSE END rows=")
-        gtrace.number(count)
-        gtrace.field(" length=")
-        gtrace.number(length)
-        gtrace.field(" truncated=")
-        gtrace.number(truncated as ubyte)
         gtrace.finish()
         if status==x16net.ERR_EOF or status==x16net.ERR_AGAIN { status=0 }
         if status==0 and close_status!=0 { status=70 }
         if status==0 and not (terminated or drain_cutoff) { status=69 }
+        if status==0 or not preserve_index {
+            count=0
+            index_page()
+            gtrace.start_record("PARSE END rows=")
+            gtrace.number(count)
+            gtrace.field(" length=")
+            gtrace.number(length)
+            gtrace.field(" truncated=")
+            gtrace.number(truncated as ubyte)
+            gtrace.finish()
+        }
         return status==0
     }
 

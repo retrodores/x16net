@@ -73,15 +73,8 @@ gtrace {
             failed=true
             return
         }
-        uword sent=0
-        while sent<size {
-            uword count
-            bool carry
-            ubyte chunk=min(255,size-sent) as ubyte
-            carry, count=cx16.MCIOUT(chunk,buffer+sent,false)
-            if carry or count==0 or count>chunk { failed=true break }
-            sent+=count
-        }
+        ; Use the same sequential-file path as the diagnostic journal.
+        for uword i in 0 to size-1 { cbm.CHROUT(@(buffer+i)) }
         ubyte write_status=cbm.READST()
         cbm.CLRCHN()
         cbm.CLOSE(CHANNEL)

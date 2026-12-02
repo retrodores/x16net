@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Exercise the browser UI on a FAT image, with xdotool under Xvfb."""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import threading
+import time
+
+from run_gopher_diag import prepare_disk, ROOT
+from gopher_diag_fixture import Handler, PAYLOAD, Server
+
+
+class RecoveryHandler(Handler):
+    def handle(self):
+        self.request.settimeout(3)
+        request = self.rfile.readline(258)
+        self.server.selectors.append(request)
+        addr, port = self.request.getsockname()
+        if request == b"/lab\r\n":
+            body = (f"1Short page\t/cut\t{addr}\t{port}\r\n"
+                    f"1Complete page\t/full\t{addr}\t{port}\r\n.\r\n").encode()
+        elif request == b"/cut\r\n":
+            body = PAYLOAD[:4476]
+        elif request == b"/full\r\n":
+            body = PAYLOAD
+        else:
+            return
+        self.request.sendall(body)
+
+
+def test_browser():
+    with tempfile.TemporaryDirectory(prefix="gopher-recovery-") as folder, Server(("127.0.0.1", 0), RecoveryHandler) as server:
+        server.selectors = []
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        work = Path(folder)
+        prepare_disk(work)
+        command = [os.environ["X16EMU"], "-rom", os.environ["X16ROM"], "-sdcard", str(work / "sd.img"),
+                   "-serialcard", "-prg", str(ROOT / "build/gopher.prg"), "-run",
+                   "-sound", "none", "-echo", "raw"]
+        with (work / "emu.log").open("wb") as output:
+            guest = subprocess.Popen(command, cwd=work, stdout=output, stderr=subprocess.STDOUT)
+        latest = ""
+        def expect(pattern):
+            nonlocal latest
+            deadline = time.monotonic() + 18
+            while time.monotonic() < deadline:
+                latest = (work / "emu.log").read_text(encoding="latin1")
+                if re.search(pattern, latest, re.IGNORECASE):
+                    return
+                time.sleep(0.1)
+            raise AssertionError(f"Missing {pattern!r}, selectors={server.selectors!r}\n{latest}\n"
+                                 + (work / "emu.log").read_text(encoding="latin1")[-2000:])
+        def key(name):
+            subprocess.run(["xdotool", "key", name], check=True)
+        def type_text(value):
+            subprocess.run(["xdotool", "type", "--delay", "200", value], check=True)
+        try:
+            expect("MODEM INIT END")
+            windows = subprocess.check_output(["xdotool", "search", "--sync", "--onlyvisible", "--pid",
+                                               str(guest.pid)], text=True, timeout=6)
+            subprocess.run(["xdotool", "windowfocus", "--sync", windows.split()[0]], check=True)
+            type_text("127.0.0.1")
+            key("Return")
+            time.sleep(0.5)
+            type_text(str(server.server_address[1]))
+            key("Return")
+            time.sleep(0.5)
+            type_text("/lab")
+            key("Return")
+            expect("DRAW END / FETCH END status=0")
+            key("Return")
+            expect(r"RECEIVE END bytes=4476 .*\s+HANGUP END / PARSE BEGIN close=0\s+PREVIOUS PAGE RESTORED status=69")
+            key("r")
+            expect(r"(?:PREVIOUS PAGE RESTORED status=69[\s\S]+){2}")
+            key("Down")
+            key("Return")
+            expect(r"RECEIVE END bytes=4867 [\s\S]+DRAW END / FETCH END status=0")
+            key("b")
+            expect(r"FETCH BEGIN[^\n]+selector=/full[\s\S]+FETCH BEGIN[^\n]+selector=/lab[\s\S]+DRAW END / FETCH END status=0")
+            key("Return")
+            expect(r"selector=/lab[\s\S]+selector=/full[\s\S]+selector=/lab[\s\S]+selector=/cut[\s\S]+PREVIOUS PAGE RESTORED status=69")
+            key("q")
+            expect("SESSION END")
+            assert server.selectors == [b"/lab\r\n", b"/cut\r\n", b"/cut\r\n",
+                                        b"/full\r\n", b"/lab\r\n", b"/cut\r\n"], server.selectors
+            print("ok - Browser restores the menu after 4476 bytes, retries, follows another link and goes back.")
+        finally:
+            guest.terminate()
+            guest.wait(timeout=5)
+            server.shutdown()
+            worker.join(timeout=5)
+
+
+if __name__ == "__main__":
+    test_browser()

@@ -34,3 +34,14 @@ package: check
 	cd $(BUILD) && tar -czf x16net-$(VERSION).tar.gz x16net-$(VERSION)
 clean:
 	rm -rf $(BUILD)
+
+.PHONY: gopher-diagnostic gopher-comparison
+gopher-diagnostic: all
+	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 -srcdirs examples -D GDIAG_COMPARE_ONLY=0 examples/gopher_diag.p8
+
+gopher-comparison: all
+	$(PROG8C) -target cx16 -o $(BUILD)/gcompare.prg -srcdirs prog8 -srcdirs examples -D GDIAG_COMPARE_ONLY=1 examples/gopher_diag.p8
+
+.PHONY: gopher-timing
+gopher-timing: all
+	$(PROG8C) -target cx16 -o $(BUILD)/gtiming.prg -srcdirs prog8 -srcdirs examples -D GDIAG_COMPARE_ONLY=2 examples/gopher_diag.p8
