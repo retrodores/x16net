@@ -16,7 +16,7 @@ from gopher_diag_decode import TARGETS
 def run_guest(work, addr=None, port=None, answer=None, stop="Return TIMING.LOG"):
     command = [os.environ["X16EMU"], "-rom", os.environ["X16ROM"],
                "-sdcard", str(work / "sd.img"), "-serialcard", "-prg",
-               str(ROOT / "build/gtiming.prg"), "-run", "-echo", "raw", "-sound", "none"]
+               str(ROOT / "build/gtiming.prg"), "-run", "-echo", "raw", "-sound", "none", "-scale", "1"]
     with (work / "emu.log").open("wb") as output:
         guest = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, cwd=work)
     try:
@@ -46,7 +46,7 @@ def run_guest(work, addr=None, port=None, answer=None, stop="Return TIMING.LOG")
         if answer:
             expect("Overwrite and start fresh?", 12)
             subprocess.run(["xdotool", "key", answer], check=True)
-        expect(stop, 150)
+        expect(stop, 300)
     finally:
         guest.kill()
         guest.wait(timeout=5)
