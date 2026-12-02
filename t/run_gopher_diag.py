@@ -231,18 +231,59 @@ def run():
             thread.join(3)
 
 
+def wait_for_screen(work, marker, timeout=15):
+    deadline = time.monotonic() + timeout
+    while marker not in screen(work):
+        assert time.monotonic() < deadline, screen(work)[-3000:]
+        time.sleep(.05)
+
+
+def guest_keys(process, *keys):
+    windows = subprocess.check_output(["xdotool", "search", "--sync", "--onlyvisible",
+                                       "--pid", str(process.pid)], text=True, timeout=6)
+    subprocess.run(["xdotool", "windowfocus", "--sync", windows.split()[0],
+                    "key", "--delay", "120", *keys], check=True)
+
+
+def enter_fixture(work, process, port):
+    wait_for_screen(work, "Fixture IP address or hostname")
+    guest_keys(process, "1", "2", "7", "period", "0", "period", "0", "period", "1", "Return")
+    wait_for_screen(work, "Fixture TCP port")
+    guest_keys(process, *"65536", "Return")
+    wait_for_screen(work, "Enter a port from 1 to 65535.")
+    guest_keys(process, *str(port), "Return")
+
+
 def test_comparison_config():
-    for config in (None, "127.0.0.1:7070", "@"):
+    for config in (None, "127.0.0.1:7070", "@", "@127.0.0.1:65536",
+                   "@127.0.0.1:7070 unexpected"):
         with tempfile.TemporaryDirectory(prefix="gcompare-config-") as folder:
             work = Path(folder)
             fat = prepare_disk(work, config)
-            kill_at_message(work, "GCOMPARE needs FIXTURE.CFG", 15, program="gcompare.prg")
-            assert "Pass 1/" not in screen(work), screen(work)
-            assert ".LOG" not in mtool("mdir", "-b", "-i", fat, "::").decode().upper()
-    print("OK: the comparison PRG stops without a fixture marker and address.")
+            guest = start(work, program="gcompare.prg", interactive=True)
+            try:
+                wait_for_screen(work, "Fixture IP address or hostname")
+                marker = "Invalid FIXTURE.CFG" if config else "Could not open FIXTURE.CFG"
+                assert marker in screen(work), screen(work)
+                ready_count = screen(work).count("READY.")
+                guest_keys(guest, "Escape")
+                deadline = time.monotonic() + 15
+                while screen(work).count("READY.") == ready_count:
+                    assert time.monotonic() < deadline, screen(work)[-3000:]
+                    time.sleep(.05)
+                assert ".LOG" not in mtool("mdir", "-b", "-i", fat, "::").decode().upper()
+            finally:
+                guest.kill()
+                guest.wait(timeout=5)
+    print("OK: missing and malformed config prompt for input and can cancel cleanly.")
 
 
-def test_comparison(program="gopher_diag.prg", journal="gdiag.log"):
+class EmptyProbeHandler(Handler):
+    def handle(self):
+        self.rfile.readline(258)
+
+
+def test_comparison(program="gopher_diag.prg", journal="gdiag.log", manual=False, stale=False):
     selectors = []
 
     class StrictTrackingHandler(Handler):
@@ -258,8 +299,51 @@ def test_comparison(program="gopher_diag.prg", journal="gdiag.log"):
         thread.start()
         try:
             work = Path(folder)
-            fat = prepare_disk(work, f"@127.0.0.1:{server.server_address[1]}")
-            kill_at_message(work, f"Return {journal.upper()}", 85, program=program)
+            port = server.server_address[1]
+            fat = prepare_disk(work, None if manual else f"@127.0.0.1:{port}")
+            if stale:
+                seed = checkpoint(1, 36, 1)
+                (work / journal).write_bytes(seed)
+                mtool("mcopy", "-i", fat, str(work / journal), "::")
+                wrong = Server(("127.0.0.1", 0), EmptyProbeHandler)
+                config = work / "fixture.cfg"
+                config.write_text(f"@127.0.0.1:{wrong.server_address[1]}\n")
+                mtool("mcopy", "-o", "-i", fat, str(config), "::")
+                wrong_worker = threading.Thread(target=wrong.serve_forever, daemon=True)
+                wrong_worker.start()
+                guest = start(work, program=program, interactive=True)
+                try:
+                    wait_for_screen(work, "Overwrite and start fresh?")
+                    guest_keys(guest, "y")
+                    wait_for_screen(work, "Enter/R retry, E edit, Esc quit.")
+                    assert "No fixture reply." in screen(work)
+                    assert mtool("mtype", "-i", fat, f"::{journal}") == seed
+                    guest_keys(guest, "Return")
+                    deadline = time.monotonic() + 15
+                    while screen(work).count("Enter/R retry, E edit, Esc quit.") < 2:
+                        assert time.monotonic() < deadline, screen(work)[-3000:]
+                        time.sleep(.05)
+                    assert mtool("mtype", "-i", fat, f"::{journal}") == seed
+                    guest_keys(guest, "e")
+                    enter_fixture(work, guest, port)
+                    wait_for_screen(work, f"Return {journal.upper()}", 85)
+                finally:
+                    guest.kill()
+                    guest.wait(timeout=5)
+                    wrong.shutdown()
+                    wrong_worker.join(3)
+                    wrong.server_close()
+            elif manual:
+                guest = start(work, program=program, interactive=True)
+                try:
+                    enter_fixture(work, guest, port)
+                    wait_for_screen(work, f"Return {journal.upper()}", 85)
+                finally:
+                    guest.kill()
+                    guest.wait(timeout=5)
+            else:
+                kill_at_message(work, f"Return {journal.upper()}", 85, program=program)
+                assert "Fixture IP address or hostname" not in screen(work), screen(work)
             saved = list(records(mtool("mtype", "-i", fat, f"::{journal}")))
             finished = {case: frame for (_, case, phase), frame in saved if phase == 2}
             assert sorted(finished) == list(range(36, 45)), sorted(finished)
@@ -276,7 +360,7 @@ def test_comparison(program="gopher_diag.prg", journal="gdiag.log"):
                 if case >= 40:
                     sum_field = f" {sum(payload) & 255}" if case < 44 else ""
                     assert headers[case] == f"[ 0 {len(payload)}{sum_field} ]".encode(), headers
-            assert "Recorded [####################] 9/9" in screen(work)
+            assert "Recorded [####################] 9/9  Passed 9" in screen(work)
         finally:
             server.shutdown()
             thread.join(3)
@@ -290,3 +374,5 @@ if __name__ == "__main__":
     if (ROOT / "build/gcompare.prg").exists():
         test_comparison_config()
         test_comparison("gcompare.prg", "compare.log")
+        test_comparison("gcompare.prg", "compare.log", manual=True)
+        test_comparison("gcompare.prg", "compare.log", stale=True)

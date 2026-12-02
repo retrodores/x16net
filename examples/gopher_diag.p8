@@ -76,7 +76,11 @@ main {
 
     sub run() {
         txt.print("X16 Gopher diagnostic. ESC stops after cleanup.\n")
-        if diskio.f_open("fixture.cfg") {
+        if comparison_only()==1 {
+            if not comparison_address() { return }
+            local=true
+            comparison=true
+        } else if diskio.f_open("fixture.cfg") {
             uword size=diskio.f_read(log,96)
             diskio.f_close()
             fixture_only=size>0 and @(log)==33
@@ -89,12 +93,9 @@ main {
             if not local { fixture_only=false comparison=false }
         }
         if comparison_only()==2 {
-            if not timing_address() { return }
+            if not fixture_address() { return }
             local=true
             comparison=true
-        } else if comparison_only()!=0 and not comparison {
-            txt.print("GCOMPARE needs FIXTURE.CFG with @host:port.\n")
-            return
         }
         gopher.wait_for_carrier=comparison_only()==2
         if comparison_only()==2 { void gopher.copy(&log_name,"timing.log",12) }
@@ -305,7 +306,7 @@ main {
             if not prepared { txt.print("Serial setup failed. Status ") txt.print_ub(gopher.status) txt.nl() }
             else if gopher.received==0 { txt.print("No fixture reply. Check address, port and server version.\n") }
             else { txt.print("Incompatible fixture response. Use the matching server.\n") }
-            txt.print("R retry, E edit, ")
+            txt.print("Enter/R retry, E edit, ")
             if comparison_only()==0 and not comparison and not fixture_only {
                 txt.print("L live servers only, ")
             }
@@ -313,9 +314,9 @@ main {
             repeat {
                 ubyte key=txt.waitkey()
                 if key==27 { return false }
-                if key=='r' or key=='R' { break }
+                if key==13 or key=='r' or key=='R' { break }
                 if key=='e' or key=='E' {
-                    if not timing_address() { return false }
+                    if not fixture_address() { return false }
                     break
                 }
                 if (key=='l' or key=='L') and comparison_only()==0 and not comparison and not fixture_only {
@@ -332,7 +333,31 @@ main {
         else { txt.print("Finished. Return GDIAG.LOG.\n") }
     }
 
-    sub timing_address() -> bool {
+    sub comparison_address() -> bool {
+        if not diskio.f_open("fixture.cfg") {
+            txt.print("Could not open FIXTURE.CFG.\n")
+        } else {
+            uword size=diskio.f_read(log,128)
+            diskio.f_close()
+            if size>1 and size<128 and @(log)==64 {
+                uword end_of_address=1
+                while end_of_address<size and @(log+end_of_address)>32 { end_of_address++ }
+                uword tail=end_of_address
+                while tail<size and @(log+tail) in [9, 10, 13, 32] { tail++ }
+                if tail==size and end_of_address<=96 {
+                    @(log+end_of_address)=0
+                    if gaddress.split(log+1) {
+                        gaddress.compose(&fixture)
+                        return true
+                    }
+                }
+            }
+            txt.print("Invalid FIXTURE.CFG. Expected @host:port.\n")
+        }
+        return fixture_address()
+    }
+
+    sub fixture_address() -> bool {
         ; Reuse the disk scratch buffer until the journal is opened.
         repeat {
             bool saved=gaddress.split(&fixture)
