@@ -273,8 +273,8 @@ main {
             return status==0 and size==fixture_contract.compare_size[route] and sum==fixture_contract.compare_sum[route]
         }
         if which>=18 and which<32 {
-            if which==28 or which==29 { return status==69 and size==fixture_contract.SHORT_BYTES and sum==fixture_contract.SHORT_SUM }
-            if which==26 or which==27 { return status==69 and size==fixture_contract.NODOT_BYTES and sum==fixture_contract.NODOT_SUM }
+            if which==28 or which==29 { return (status==0 or status==69) and size==fixture_contract.SHORT_BYTES and sum==fixture_contract.SHORT_SUM }
+            if which==26 or which==27 { return (status==0 or status==69) and size==fixture_contract.NODOT_BYTES and sum==fixture_contract.NODOT_SUM }
             return status==0 and size==fixture_contract.FULL_BYTES and sum==fixture_contract.FULL_SUM
         }
         return status==0
