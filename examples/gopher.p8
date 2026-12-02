@@ -11,7 +11,8 @@
 main {
     bool network_ready = false
     ubyte depth = 0
-    uword history = memory("gopher_history", 3080, 0)
+    const uword HISTORY = $a000
+    const ubyte HISTORY_BANK = 3
     ubyte[128] input
     ubyte[128] location_endpoint
     const ubyte RELOAD=0
@@ -21,6 +22,7 @@ main {
     uword old_target=memory("gopher_old_target",385,0)
     ubyte pending_action
     bool retry_pending
+    bool retrying
     bool have_page
 
     sub start() {
@@ -46,8 +48,9 @@ main {
             when key {
                 'q', 'Q' -> break
                 'g', 'G' -> { if location() { fetch(GO) } }
-                'r', 'R' -> { if retry_pending { fetch(pending_action) } else { fetch(RELOAD) } }
-                'd', 'D' -> gview.diagnostics()
+                'r', 'R' -> retry()
+                'd', 'D' -> { if gview.diagnostics(retry_pending,have_page) { retry() } }
+                27 -> { gview.transfer_notice=0 gview.footer() }
                 'b', 'B', 157 -> { if depth > 0 { fetch(BACK) } }
                 13 -> open_item()
                 else -> gview.move(key)
@@ -143,10 +146,20 @@ selector_prompt:
         gtrace.finish()
     }
 
+    sub retry() {
+        if retry_pending {
+            retrying=true
+            fetch(pending_action)
+        } else { fetch(RELOAD) }
+    }
+
     sub fetch(ubyte action) {
         save_target(old_target)
-        if action==BACK { load_target(history+(depth-1)*385) }
-        if action==GO or action==FOLLOW { gopher.use_target() }
+        if retrying { load_target(gview.attempt_target) }
+        else if action==BACK { history_load() }
+        else if action==GO or action==FOLLOW { gopher.use_target() }
+        retrying=false
+        gview.transfer_notice=0
         uword old_length=gopher.length
         bool old_truncated=gopher.truncated
         bool old_terminated=gopher.terminated
@@ -154,6 +167,20 @@ selector_prompt:
         trace_target("FETCH BEGIN")
         gview.busy("Loading... Esc cancels.")
         bool okay=gopher.fetch_page(have_page)
+        save_target(gview.attempt_target)
+        gview.capture_attempt()
+        if not okay {
+            gview.transfer_notice=error_label()
+            if gopher.status==69 {
+                if gopher.received==0 {
+                    if have_page { gview.transfer_notice="No data received. Previous page restored." }
+                    else { gview.transfer_notice="No data received." }
+                }
+                else if have_page { gview.transfer_notice="Incomplete response. Previous page restored." }
+                else { gview.transfer_notice="Incomplete response. Showing partial page." }
+            }
+        }
+        gview.attempt_notice=gview.transfer_notice
         retry_pending=not okay
         pending_action=action
         if okay {
@@ -168,8 +195,8 @@ selector_prompt:
             load_target(old_target)
             gview.refresh()
             trace_result("PREVIOUS PAGE RESTORED status=")
-            error()
-            gview.message("R retries. Enter follows the selected link. B goes back.",true)
+            gview.record_failure()
+            gview.footer()
             return
         }
         have_page=okay or gopher.count>0
@@ -177,10 +204,7 @@ selector_prompt:
         gtrace.event("DRAW BEGIN")
         gview.new_page()
         trace_result("DRAW END / FETCH END status=")
-        if not okay {
-            error()
-            gview.message("R retries. G opens another location.",true)
-        }
+        if not okay { gview.record_failure() gview.footer() }
     }
 
     ; The standalone browser owns a single user RAM bank for the displayed page.
@@ -201,19 +225,23 @@ selector_prompt:
     }
 
     sub error() {
+        gview.error_message(error_label(),58)
+    }
+
+    sub error_label() -> uword {
         when gopher.status {
-            2, 65 -> gview.message("Timed out waiting for the server. Check the host and connection.", false)
-            3 -> gview.message("Invalid host:port. Use sdf.org:70; enter the selector separately.", false)
-            4 -> gview.message("Serial card not found. Start the emulator with -serialcard.", false)
-            5 -> gview.message("Modem is not ready. Restart the client and check the connection.", false)
-            64 -> gview.message("Cannot load x16net.bin. Put the matching binary beside this PRG.", false)
-            66 -> gview.message("Transfer cancelled.", false)
-            67 -> gview.message("Cannot create file. Choose a NEW filename; existing files are protected.", false)
-            68 -> gview.message("Download exceeded the 1 MiB limit.", false)
-            69 -> gview.message("Incomplete response. Press D for transfer diagnostics.", false)
-            70 -> gview.message("Modem hangup failed. Press D for diagnostics.", false)
-            71 -> gview.message("Could not replay WEATHER.GPH.", false)
-            else -> gview.message("Transfer failed. Check the host, serial card and connection.", false)
+            2, 65 -> return "Timed out waiting for the server. Check the host and connection."
+            3 -> return "Invalid host:port. Use sdf.org:70; enter the selector separately."
+            4 -> return "Serial card not found. Start the emulator with -serialcard."
+            5 -> return "Modem is not ready. Restart the client and check the connection."
+            64 -> return "Cannot load x16net.bin. Put the matching binary beside this PRG."
+            66 -> return "Transfer cancelled."
+            67 -> return "Cannot create file. Choose a NEW filename; existing files are protected."
+            68 -> return "Download exceeded the 1 MiB limit."
+            69 -> return "Incomplete response. Press D for transfer diagnostics."
+            70 -> return "Modem hangup failed. Press D for diagnostics."
+            71 -> return "Could not replay WEATHER.GPH."
+            else -> return "Transfer failed. Check the host, serial card and connection."
         }
     }
 
@@ -224,15 +252,25 @@ selector_prompt:
         gview.footer()
     }
 
+    ; Bank 2 holds the saved page. Bank 3 holds navigation history.
     sub history_push() {
+        ubyte bank=@(0)
+        @(0)=HISTORY_BANK
         if depth == 8 {
             uword i
-            for i in 0 to 2694 { @(history+i) = @(history+i+385) }
+            for i in 0 to 2694 { @(HISTORY+i) = @(HISTORY+i+385) }
             depth = 7
         }
-        uword where = depth*385
-        sys.memcopy(old_target, history+where, 385)
+        sys.memcopy(old_target, HISTORY+depth*385, 385)
+        @(0)=bank
         depth++
+    }
+
+    sub history_load() {
+        ubyte bank=@(0)
+        @(0)=HISTORY_BANK
+        load_target(HISTORY+(depth-1)*385)
+        @(0)=bank
     }
 
     sub save_target(uword address) {
@@ -252,7 +290,6 @@ selector_prompt:
         gtrace.start_record("LINK BEGIN row=")
         gtrace.number(gview.selected+1)
         gtrace.finish()
-        retry_pending=false
         if not gopher.target(gview.selected) {
             gtrace.event("LINK REJECTED")
             notice("Informational, unsupported or malformed item.")
@@ -300,6 +337,7 @@ selector_prompt:
         }
         load_target(old_target)
         restore_page()
+        gview.invalid=true
         gview.refresh()
     }
 }

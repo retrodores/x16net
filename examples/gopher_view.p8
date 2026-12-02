@@ -21,7 +21,22 @@ gview {
     bool invalid = true
     ubyte[80] @shared rowbuf
     ubyte column
-    ubyte last_row_drawn
+    const ubyte ERROR_COLOR = $04
+    const ubyte DIAG = $03
+    const ubyte DIAG_FOCUS = $30
+    uword transfer_notice
+    uword attempt_notice
+    uword attempt_target=memory("gopher_attempt_target",385,0)
+    uword attempt_bytes
+    ubyte attempt_status
+    ubyte attempt_receive
+    ubyte attempt_close
+    ubyte attempt_lsr
+    ubyte attempt_msr
+    bool attempt_dot
+    bool attempt_cutoff
+    ubyte attempt_tail_size
+    ubyte[4] attempt_tail
 
     sub initialize() {
         cx16.set_screen_mode(0)
@@ -73,25 +88,44 @@ gview {
     sub header() {
         clear_buffer()
         text("X16NET GOPHER | ")
+        if not gopher.terminated and not gopher.truncated and gopher.count>0 { text("[PARTIAL] ") }
         text(&gopher.endpoint)
         write_row(0, CHROME)
         clear_buffer()
-        text("Arrows/j/k Move  Enter Open  N/P Page  B Back  G Go  R Reload  D Details  Q Quit")
+        text("Arrows/j/k Move  Enter Open  N/P Page  B Back  G Go  R Reload  D Diag  Q Quit")
         write_row(1, CHROME)
     }
 
     sub footer() {
+        if transfer_notice!=0 {
+            error_message(transfer_notice,58)
+            if gtrace.failed { error_message("Log write failed. D Save report  R Retry  G Go  Esc Dismiss",59) }
+            else { message("R Retry request  D Diagnostics  G Go  Esc Dismiss",true) }
+            return
+        }
         clear_buffer()
         text("Line ")
         if gopher.count == 0 { number(0) } else { number(selected+1) }
         append('/')
         number(gopher.count)
         text("  |  56 rows")
-        if gopher.truncated { text("  |  Preview limit: 8 KiB / 256 lines") }
+        if gopher.truncated {
+            if gopher.terminated { text("  |  Transfer complete. Preview limited to ") }
+            else { text("  |  End marker not seen. Preview limited to ") }
+            number(gopher.count)
+            text(" rows")
+        }
         else if not gopher.terminated and gopher.count > 0 { text("  |  Missing final dot") }
         write_row(58, CHROME)
-        if gtrace.failed { message("GOPHER.LOG write failed. Check the SD card.", true) }
+        if gtrace.failed { error_message("GOPHER.LOG write failed. Check the SD card.",59) }
         else { message("Esc cancels a prompt or transfer.  Home/End: first/last line.", true) }
+    }
+
+    sub error_message(uword label, ubyte row) {
+        clear_buffer()
+        text("ERROR  ")
+        text(label)
+        write_row(row,ERROR_COLOR)
     }
 
     sub message(str label, bool second) {
@@ -125,51 +159,200 @@ gview {
             }
         }
         write_row(screen_row, NORMAL)
-        last_row_drawn=screen_row
     }
 
-    sub diagnostics() {
-        clear_buffer()
-        text("Endpoint ")
-        text(&gopher.endpoint)
-        write_row(4, CHROME)
-        clear_buffer()
-        text("Selector ")
-        text(&gopher.selector)
-        write_row(5, CHROME)
-        clear_buffer()
-        text("Bytes received ")
-        number(gopher.received)
-        text("   Terminator ")
-        if gopher.terminated { text("yes") } else { text("no") }
-        text("   Parsed rows ")
-        number(gopher.count)
-        text("   Last screen row ")
-        number(last_row_drawn)
-        write_row(6, CHROME)
-        clear_buffer()
-        text("Receive status ")
-        number(gopher.receive_status)
-        text("   Hangup ")
-        number(gopher.close_status)
-        text("   Final LSR ")
-        number(gopher.uart_lsr)
-        text("   Final MSR ")
-        number(gopher.uart_msr)
-        write_row(7, CHROME)
-        clear_buffer()
-        text("Trailing wire bytes")
+    sub capture_attempt() {
+        attempt_bytes=gopher.received
+        attempt_status=gopher.status
+        attempt_receive=gopher.receive_status
+        attempt_close=gopher.close_status
+        attempt_lsr=gopher.uart_lsr
+        attempt_msr=gopher.uart_msr
+        attempt_dot=gopher.terminated
+        attempt_cutoff=gopher.drain_cutoff
+        attempt_tail_size=gopher.tail_size
+        sys.memcopy(&attempt_tail,&gopher.tail_bytes,attempt_tail_size)
+    }
+
+    sub record_failure() {
+        gtrace.start_record("TRANSFER ERROR endpoint=")
+        gtrace.field(attempt_target)
+        gtrace.field(" bytes=")
+        gtrace.number(attempt_bytes)
+        gtrace.field(" result=")
+        gtrace.number(attempt_status)
+        gtrace.field(" selector=")
+        gtrace.field(attempt_target+128)
+        gtrace.finish()
+    }
+
+    sub save_report(bool have_page) {
+        ; Explicit save also retries an earlier disk error.
+        gtrace.failed=false
+        gtrace.start_record("DIAGNOSTIC endpoint=")
+        gtrace.field(attempt_target)
+        gtrace.field(" bytes=")
+        gtrace.number(attempt_bytes)
+        gtrace.field(" result=")
+        gtrace.number(attempt_status)
+        gtrace.field(" dot=")
+        gtrace.number(attempt_dot as ubyte)
+        gtrace.field(" kind=")
+        gtrace.number(@(attempt_target+384))
+        gtrace.field(" selector=")
+        gtrace.field(attempt_target+128)
+        gtrace.finish()
+        gtrace.start_record("DIAGNOSTIC DETAILS receive=")
+        gtrace.number(attempt_receive)
+        gtrace.field(" hangup=")
+        gtrace.number(attempt_close)
+        gtrace.field(" lsr=")
+        gtrace.number(attempt_lsr)
+        gtrace.field(" msr=")
+        gtrace.number(attempt_msr)
+        gtrace.field(" drain_cutoff=")
+        gtrace.number(attempt_cutoff as ubyte)
+        gtrace.field(" tail=")
         ubyte i=0
-        while i<gopher.tail_size {
-            append(32)
-            number(gopher.tail_bytes[i])
+        while i<attempt_tail_size {
+            gtrace.field(" ")
+            gtrace.number(attempt_tail[i])
             i++
         }
-        write_row(8, CHROME)
-        message("Photograph these rows if a transfer was incomplete. Press any key.", false)
-        void txt.waitkey()
+        gtrace.finish()
+        if have_page {
+            gtrace.start_record("DIAGNOSTIC DISPLAYED endpoint=")
+            gtrace.field(&gopher.endpoint)
+            gtrace.field(" selector=")
+            gtrace.field(&gopher.selector)
+            gtrace.finish()
+        }
+    }
+
+    sub diagnostic_line(uword label, ubyte row, ubyte colors) {
+        clear_buffer()
+        if label!=0 { text(label) }
+        write_row(row,colors)
+    }
+
+    sub diagnostic_address(uword address, ubyte row) {
+        ; Keep the entire address or selector available even on long requests.
+        repeat {
+            clear_buffer()
+            text(address)
+            write_row(row,DIAG)
+            if column<WIDTH { break }
+            address+=WIDTH
+            row++
+        }
+    }
+
+    sub diagnostics(bool can_retry, bool have_page) -> bool {
+        ubyte choice=0
+        bool technical=false
+        bool retry_request=false
+        uword feedback=0
+        ubyte feedback_color=DIAG
+        clear_buffer()
+        ubyte row
+        for row in 0 to 59 { write_row(row,DIAG) }
+        diagnostic_line("  GOPHER DIAGNOSTICS",0,DIAG_FOCUS)
+        diagnostic_line("  Up/Down or J/K: Move   Enter: Select   Esc: Return to page",1,DIAG)
+        diagnostic_line("Attempted endpoint",10,DIAG)
+        diagnostic_address(attempt_target,11)
+        diagnostic_line("Attempted selector",14,DIAG)
+        if @(attempt_target+128)==0 { diagnostic_line("(root)",15,DIAG) }
+        else { diagnostic_address(attempt_target+128,15) }
+        diagnostic_line("Currently displayed endpoint",20,DIAG)
+        if have_page {
+            diagnostic_address(&gopher.endpoint,21)
+            diagnostic_line("Currently displayed selector",24,DIAG)
+            if gopher.selector[0]==0 { diagnostic_line("(root)",25,DIAG) }
+            else { diagnostic_address(&gopher.selector,25) }
+        } else { diagnostic_line("(no page)",21,DIAG) }
+        clear_buffer()
+        if attempt_status!=0 { text("ERROR  ") }
+        text("Bytes received: ")
+        number(attempt_bytes)
+        text("   End marker: ")
+        if attempt_dot { text("seen") } else { text("not seen") }
+        text("   Result: ")
+        if attempt_status!=0 { number(attempt_status) write_row(30,ERROR_COLOR) }
+        else { text("OK") write_row(30,DIAG) }
+        if attempt_notice!=0 { error_message(attempt_notice,29) }
+        repeat {
+            diagnostic_option("Transfer summary",3,choice==0)
+            diagnostic_option("Technical details",4,choice==1)
+            diagnostic_option("Save report to GOPHER.LOG",5,choice==2)
+            if can_retry { diagnostic_option("Retry request",6,choice==3) }
+            else { diagnostic_option("Retry request (no failed page request)",6,choice==3) }
+            diagnostic_option("Return to page",7,choice==4)
+            if technical { diagnostic_details() }
+            else {
+                diagnostic_line(0,32,DIAG)
+                diagnostic_line(0,33,DIAG)
+            }
+            diagnostic_line(feedback,35,feedback_color)
+            ubyte key=txt.waitkey()
+            when key {
+                27 -> break
+                17, 'j', 'J' -> { if choice<4 { choice++ } }
+                145, 'k', 'K' -> { if choice>0 { choice-- } }
+                13 -> {
+                    feedback=0
+                    feedback_color=DIAG
+                    when choice {
+                        0 -> technical=false
+                        1 -> technical=true
+                        2 -> {
+                            save_report(have_page)
+                            if gtrace.failed {
+                                feedback="ERROR  Could not save GOPHER.LOG. Check the disk and try again."
+                                feedback_color=ERROR_COLOR
+                            } else { feedback="Report appended to GOPHER.LOG." }
+                        }
+                        3 -> {
+                            if can_retry { retry_request=true }
+                            else { feedback="There is no failed page request to retry." }
+                        }
+                        4 -> break
+                    }
+                    if retry_request or choice==4 { break }
+                }
+            }
+        }
         invalid=true
         refresh()
+        return retry_request
+    }
+
+    sub diagnostic_option(uword label, ubyte row, bool active) {
+        if active { diagnostic_line(label,row,DIAG_FOCUS) }
+        else { diagnostic_line(label,row,DIAG) }
+    }
+
+    sub diagnostic_details() {
+        clear_buffer()
+        text("Receive: ")
+        number(attempt_receive)
+        text("   Hangup: ")
+        number(attempt_close)
+        text("   LSR: ")
+        number(attempt_lsr)
+        text("   MSR: ")
+        number(attempt_msr)
+        text("   Drain cutoff: ")
+        number(attempt_cutoff as ubyte)
+        write_row(32,DIAG)
+        clear_buffer()
+        text("Trailing wire bytes:")
+        ubyte i=0
+        while i<attempt_tail_size {
+            append(32)
+            number(attempt_tail[i])
+            i++
+        }
+        write_row(33,DIAG)
     }
 
     sub new_page() {
@@ -199,7 +382,6 @@ gview {
         ubyte row
         ubyte delta
         if invalid {
-            last_row_drawn=0
             header()
             for row in FIRST to LAST {
                 if gtrace.enabled and ((row-FIRST)&7)==0 {

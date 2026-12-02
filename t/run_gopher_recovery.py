@@ -8,7 +8,7 @@ import tempfile
 import threading
 import time
 
-from run_gopher_diag import prepare_disk, ROOT
+from run_gopher_diag import mtool, prepare_disk, ROOT
 from gopher_diag_fixture import Handler, PAYLOAD, Server
 
 
@@ -20,11 +20,14 @@ class RecoveryHandler(Handler):
         addr, port = self.request.getsockname()
         if request == b"/lab\r\n":
             body = (f"1Short page\t/cut\t{addr}\t{port}\r\n"
-                    f"1Complete page\t/full\t{addr}\t{port}\r\n.\r\n").encode()
+                    f"1Complete page\t/full\t{addr}\t{port}\r\n"
+                    f"1Wide page\t/wide\t{addr}\t{port}\r\n.\r\n").encode()
         elif request == b"/cut\r\n":
             body = PAYLOAD[:4476]
         elif request == b"/full\r\n":
             body = PAYLOAD
+        elif request == b"/wide\r\n":
+            body = PAYLOAD[:-3] * 3 + b".\r\n"
         else:
             return
         self.request.sendall(body)
@@ -36,7 +39,7 @@ def test_browser():
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         work = Path(folder)
-        prepare_disk(work)
+        fat = prepare_disk(work)
         command = [os.environ["X16EMU"], "-rom", os.environ["X16ROM"], "-sdcard", str(work / "sd.img"),
                    "-serialcard", "-prg", str(ROOT / "build/gopher.prg"), "-run",
                    "-sound", "none", "-echo", "raw"]
@@ -68,12 +71,26 @@ def test_browser():
             type_text(str(server.server_address[1]))
             key("Return")
             time.sleep(0.5)
+            type_text("/cut")
+            key("Return")
+            expect("DRAW END / FETCH END status=69")
+            key("g")
+            key("Return")
+            key("Return")
             type_text("/lab")
             key("Return")
             expect("DRAW END / FETCH END status=0")
             key("Return")
             expect(r"RECEIVE END bytes=4476 .*\s+HANGUP END / PARSE BEGIN close=0\s+PREVIOUS PAGE RESTORED status=69")
-            key("r")
+            key("d")
+            key("Down")
+            key("Return")
+            key("Down")
+            key("Return")
+            expect(r"DIAGNOSTIC endpoint=[^\n]+bytes=4476 result=69 dot=0[^\n]+selector=/cut")
+            expect("DIAGNOSTIC DETAILS receive=")
+            key("Down")
+            key("Return")
             expect(r"(?:PREVIOUS PAGE RESTORED status=69[\s\S]+){2}")
             key("Down")
             key("Return")
@@ -82,11 +99,20 @@ def test_browser():
             expect(r"FETCH BEGIN[^\n]+selector=/full[\s\S]+FETCH BEGIN[^\n]+selector=/lab[\s\S]+DRAW END / FETCH END status=0")
             key("Return")
             expect(r"selector=/lab[\s\S]+selector=/full[\s\S]+selector=/lab[\s\S]+selector=/cut[\s\S]+PREVIOUS PAGE RESTORED status=69")
+            key("Down")
+            key("Down")
+            key("Return")
+            expect(r"selector=/wide[^\n]*[\s\S]+RECEIVE END bytes=14595 [^\n]+dot=1[\s\S]+PARSE END [^\n]+truncated=1")
             key("q")
             expect("SESSION END")
-            assert server.selectors == [b"/lab\r\n", b"/cut\r\n", b"/cut\r\n",
-                                        b"/full\r\n", b"/lab\r\n", b"/cut\r\n"], server.selectors
-            print("ok - Browser restores the menu after 4476 bytes, retries, follows another link and goes back.")
+            assert server.selectors == [b"/cut\r\n", b"/lab\r\n", b"/cut\r\n", b"/cut\r\n",
+                                        b"/full\r\n", b"/lab\r\n", b"/cut\r\n", b"/wide\r\n"], server.selectors
+            journal = mtool("mtype", "-i", fat, "::GOPHER.LOG").decode("ascii")
+            assert journal.count("TRANSFER ERROR endpoint=") == 4, journal
+            assert re.search(r"DIAGNOSTIC endpoint=[^\n]+bytes=4476 result=69 dot=0[^\n]+selector=/cut", journal), journal
+            assert "DIAGNOSTIC DETAILS receive=" in journal
+            assert re.search(r"DIAGNOSTIC DISPLAYED endpoint=[^\n]+selector=/lab", journal), journal
+            print("ok - Partial first page, restored menu, diagnostic save and retry, navigation, and preview limit.")
         finally:
             guest.terminate()
             guest.wait(timeout=5)

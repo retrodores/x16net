@@ -54,8 +54,9 @@ RUN
 ```
 
 1. At the IP address or hostname prompt, enter the fixture IP. Enter the printed port at the TCP port prompt. At the selector prompt, type `/lab`.
-2. Press Enter on **Replay the short response**. The server sends exactly 4,476 bytes and the browser should return to the same selected link with an incomplete-response message. Press **R** to try it again.
-3. Press Down and Enter on **Open the full response**. If it loads, press **B** to return to the two-link menu. The real hardware may still truncate the fast response. If this happens, the browser should stay on the menu and respond to keys.
-4. Press **G** to try your usual Floodgap weather and SDF recent-pages links. Enter the hostname, then the port and selector. Press Enter at the port prompt to use the displayed default. Enter at the selector prompt opens the root menu.
+2. Press Enter on **Replay the short response**. The server sends exactly 4,476 bytes. Check for a magenta incomplete-response message and confirm the same link is still selected.
+3. Press **D**. Use the arrow keys and Enter to open **Technical details** and **Save report to GOPHER.LOG**. The attempted selector should be `/cut` and the displayed page should be `/lab`. Press Esc to return to the same selected link or use **Retry request** from the menu.
+4. Press Down and Enter on **Open the full response**. If it loads, press **B** to return to the two-link menu. The real hardware may still truncate the fast response. If this happens, the browser should stay on the menu and respond to keys.
+5. Press **G** to try your usual Floodgap weather and SDF recent-pages links. Enter the hostname, then the port and selector. Press Enter at the port prompt to use the displayed default. Enter at the selector prompt opens the root menu.
 
 Return `TIMING.LOG` and `GOPHER.LOG`. If anything freezes, include the last message you saw on the X16 and any selector lines still visible in CMD.
