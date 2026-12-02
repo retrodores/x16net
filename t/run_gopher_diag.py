@@ -245,18 +245,15 @@ def test_comparison_config():
 def test_comparison(program="gopher_diag.prg", journal="gdiag.log"):
     selectors = []
 
-    class OverlayHandler(Handler):
+    class StrictTrackingHandler(Handler):
         def handle(self):
-            selector = self.rfile.readline(258)
-            selectors.append(selector)
-            # The overlay uses libcurl, which treats the second slash as
-            # the Gopher item type. ZiModem sends that slash in the selector.
+            request = self.rfile.readline(258)
+            selectors.append(request)
             with self.rfile:
-                parsed = selector if selector.startswith(b"/") else b"/" + selector
-                self.rfile = BytesIO(parsed)
+                self.rfile = BytesIO(request)
                 super().handle()
 
-    with tempfile.TemporaryDirectory(prefix="gdiag-compare-") as folder, Server(("127.0.0.1", 0), OverlayHandler) as server:
+    with tempfile.TemporaryDirectory(prefix="gdiag-compare-") as folder, Server(("127.0.0.1", 0), StrictTrackingHandler) as server:
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -267,8 +264,8 @@ def test_comparison(program="gopher_diag.prg", journal="gdiag.log"):
             finished = {case: frame for (_, case, phase), frame in saved if phase == 2}
             assert sorted(finished) == list(range(36, 45)), sorted(finished)
             expected_routes = tuple(COMPARE) * 2 + (b"/gap",)
-            assert selectors == [b"/x16net-fixture\r\n"] + [route + b"\r\n" for route in COMPARE] + [
-                route[1:] + b"\r\n" for route in expected_routes[4:]
+            assert selectors == [b"/x16net-fixture\r\n"] + [
+                route + b"\r\n" for route in expected_routes
             ], selectors
             headers = {case: frame[7:30].split(b"\0", 1)[0] for (_, case, phase), frame in saved if phase == 8}
             for case, selector in enumerate(expected_routes, start=36):

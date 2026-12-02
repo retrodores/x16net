@@ -6,6 +6,7 @@ zget {
     uword announced
     uword announced_sum
     bool pending
+    bool host_tcp_modem
 
     sub fetch(bool probe) -> ubyte {
         header[0]=0
@@ -18,6 +19,9 @@ zget {
             zpacket.identify("ATI8",&zpacket.build)
             zpacket.queried=true
         }
+        ; The emulator uses libcurl, which consumes a Gopher item type.
+        ; ZiModem sends the path after the first slash verbatim instead.
+        host_tcp_modem=is_host_tcp_modem()
         ; R0 (set by prepare) uses CR as the response line delimiter.
         if probe {
             if not zpacket.command("ATS45=3") { return 81 }
@@ -33,7 +37,8 @@ zget {
         }
         pending=true
         if not zpacket.send("AT&G\x22gopher://") or not zpacket.send(&gopher.endpoint) or
-           not zpacket.send_byte(47) or not zpacket.send(&gopher.selector) or
+           not zpacket.send_byte(47) or (host_tcp_modem and not zpacket.send_byte(49)) or
+           not zpacket.send(&gopher.selector) or
            not zpacket.send_byte(34) or not zpacket.send_byte(13) { return 82 }
         zpacket.set_deadline(1500)
         if not zpacket.read_line() { return 83 }
@@ -91,6 +96,15 @@ zget {
             if sum!=(announced_sum as ubyte) { return 86 }
         }
         return 0
+    }
+
+    sub is_host_tcp_modem() -> bool {
+        str signature="X16 host TCP modem - "
+        ubyte i
+        for i in 0 to len(signature)-1 {
+            if zpacket.version[i]!=signature[i] { return false }
+        }
+        return true
     }
 
     sub number() -> uword {
