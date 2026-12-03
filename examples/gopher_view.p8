@@ -283,7 +283,8 @@ gview {
         repeat {
             diagnostic_option("Transfer summary",3,choice==0)
             diagnostic_option("Technical details",4,choice==1)
-            diagnostic_option("Save report to GOPHER.LOG",5,choice==2)
+            if gtrace.enabled { diagnostic_option("Save report to GOPHER.LOG",5,choice==2) }
+            else { diagnostic_option("Save report (logging unavailable)",5,choice==2) }
             if can_retry { diagnostic_option("Retry request",6,choice==3) }
             else { diagnostic_option("Retry request (no failed page request)",6,choice==3) }
             diagnostic_option("Return to page",7,choice==4)
@@ -305,11 +306,13 @@ gview {
                         0 -> technical=false
                         1 -> technical=true
                         2 -> {
-                            save_report(have_page)
-                            if gtrace.failed {
-                                feedback="ERROR  Could not save GOPHER.LOG. Check the disk and try again."
-                                feedback_color=ERROR_COLOR
-                            } else { feedback="Report appended to GOPHER.LOG." }
+                            if gtrace.enabled {
+                                save_report(have_page)
+                                if gtrace.failed {
+                                    feedback="ERROR  Could not save GOPHER.LOG. Check the disk and try again."
+                                    feedback_color=ERROR_COLOR
+                                } else { feedback="Report appended to GOPHER.LOG." }
+                            } else { feedback="Logging is unavailable in offline replay." }
                         }
                         3 -> {
                             if can_retry { retry_request=true }
