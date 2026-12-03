@@ -30,7 +30,7 @@ package: check
 	mkdir -p $(BUILD)/x16net-$(VERSION)
 	cp $(BUILD)/x16net.bin $(BUILD)/x16net-$(VERSION)/
 	cp $(BUILD)/gopher.prg $(BUILD)/x16net-$(VERSION)/x16net-gopher.prg
-	cp -r prog8 include docs examples README.md LICENSE $(BUILD)/x16net-$(VERSION)/
+	cp -r prog8 include docs examples diagnostics README.md LICENSE $(BUILD)/x16net-$(VERSION)/
 	cd $(BUILD) && tar -czf x16net-$(VERSION).tar.gz x16net-$(VERSION)
 clean:
 	rm -rf $(BUILD)

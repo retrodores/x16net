@@ -16,6 +16,28 @@ files = {
     'START-HERE.md': 'docs/GOPHER-HARDWARE-TEST.md',
     'LICENSE': 'LICENSE',
 }
+# Include a buildable source tree beside the ready-to-run kit.
+source_roots = {
+    'examples': {'.p8'},
+    'prog8': {'.p8'},
+    'src': {'.asm'},
+    'include': {'.inc'},
+    'tools': {'.py', '.pl', '.sh'},
+    't': {'.py', '.p8', '.md'},
+    'docs': {'.md', '.gph'},
+    'diagnostics/gopher': {'.json', '.md'},
+}
+source_paths = [root / name for name in (
+    'Makefile', 'VERSION', 'LICENSE', 'README.md', 'CHANGELOG.md', 'requirements-test.txt',
+)]
+for directory, extensions in source_roots.items():
+    source_paths.extend(
+        path for path in (root / directory).iterdir()
+        if path.is_file() and path.suffix in extensions
+    )
+
 with ZipFile(root / 'build/X16-Gopher-Diagnostics.zip', 'w', ZIP_DEFLATED) as kit:
     for name, source in files.items():
         kit.write(root / source, name)
+    for source in sorted(source_paths):
+        kit.write(source, 'source/' + source.relative_to(root).as_posix())

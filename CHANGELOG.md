@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.1.4
+
+* Recheck the UART receive FIFO before reporting carrier loss. Allow DTR time to
+  reach the modem at 8 MHz and drain queued bytes during bounded disconnect.
+* Keep a previous page visible and selected after an incomplete response. Show
+  persistent magenta errors and distinguish a partial response from a preview limit.
+* Add a keyboard-driven Diagnostics screen with the attempted and displayed
+  selectors, retry controls and reports appended to `GOPHER.LOG`.
+* Ship GDIAG, GCOMPARE and GTIMING with their Prog8 sources, fixture manifest,
+  Perl and Python fixture servers, and journal decoder.
+* Keep the jump-table ABI and generated Prog8 and assembly bindings compatible.
 
 * Use all 80 columns and 56 content rows in the X16 Gopher demo.
 * Scroll character and color bytes through VERA and update selection colors

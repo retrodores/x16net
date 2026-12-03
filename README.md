@@ -3,8 +3,8 @@
 A small standalone networking library for the Commander X16 Serial & ESP32 Network
 Card, with Prog8 bindings and a documented machine-code interface for other languages.
 
-**Status: experimental 0.1.3. Includes model, ABI, and full-emulator TCP tests;
-physical-card verification remains pending.**
+**Current release: 0.1.4.** Includes model, ABI, and full-emulator TCP tests.
+The latest browser interface still awaits its physical 8 MHz check.
 
 **Try it in our extended emulator:** the
 [oodler577/x16-emulator fork, `serial-network` branch](https://github.com/oodler577/x16-emulator/tree/serial-network)
@@ -41,6 +41,9 @@ See [source acknowledgments](docs/SOURCES.md) for the full references.
 
 The [Gopher diagnostics](diagnostics/gopher/README.md) include a restartable
 hardware timing test and a versioned fixture shared with the Windows launcher.
+The standalone Gopher ZIP includes the browser and all three diagnostics,
+their Prog8 sources, and the matching x16net library. See the
+[Gopher and diagnostics wiki](https://github.com/retrodores/x16net/wiki/Gopher-and-Diagnostics).
 
 The Gopher parser lives in the demo application. No HTTP parser, TLS/HTTPS, UDP, concurrent sockets, IRQ driver,
 Wi-Fi provisioning, or full serial-card emulator is bundled in this library.

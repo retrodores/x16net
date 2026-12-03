@@ -43,8 +43,9 @@ resume. A completed run exits if you decline. The program checks the fixture
 before changing the existing journal. A browser session appends when you
 decline to overwrite.
 
-The kit also includes `GCOMPARE.PRG` and `GDIAG.PRG`. GCOMPARE uses an
-`@host:port` line in `FIXTURE.CFG`. GDIAG can run without a local fixture.
+The kit also includes `GCOMPARE.PRG` and `GDIAG.PRG`. GCOMPARE accepts an
+`@host:port` line in `FIXTURE.CFG` or prompts for the address and port. GDIAG can
+run its public tests without a local fixture.
 
 ## Try the browser
 
@@ -60,3 +61,12 @@ RUN
 5. Press **G** to try your usual Floodgap weather and SDF recent-pages links. Enter the hostname, then the port and selector. Press Enter at the port prompt to use the displayed default. Enter at the selector prompt opens the root menu.
 
 Return `TIMING.LOG` and `GOPHER.LOG`. If anything freezes, include the last message you saw on the X16 and any selector lines still visible in CMD.
+
+## Build the kit from source
+
+The `source/` directory contains the browser, all three diagnostics, the
+Prog8 modules and bindings, and the assembly source for `x16net.bin`.
+With Prog8 14.0-BETA3, 64tass, Make and Python 3 installed, run
+`make gopher-kit` from `source/`. The four compiled programs, library binary
+and rebuilt kit are written to `source/build/`. The source tree's README
+describes the optional emulator and machine-code tests.
