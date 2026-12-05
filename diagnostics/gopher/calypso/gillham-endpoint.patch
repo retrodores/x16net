@@ -1,0 +1,61 @@
+diff --git a/gopher/src/gopher.p8 b/gopher/src/gopher.p8
+index 1930184..304fc05 100644
+--- a/gopher/src/gopher.p8
++++ b/gopher/src/gopher.p8
+@@ -224 +224 @@ gopher {
+-                '\r','\n',' ','l',29   -> return selected_line ; load this line
++                '\n',' ','l',29   -> return selected_line ; load this line
+diff --git a/gopher/src/main.p8 b/gopher/src/main.p8
+index 0523d88..16fbc39 100644
+--- a/gopher/src/main.p8
++++ b/gopher/src/main.p8
+@@ -21,0 +22,3 @@ main {
++    ubyte[8] initial_port
++    ubyte[128] initial_selector
++
+@@ -39,0 +43,7 @@ main {
++        txt.print("TCP port (Enter for 70): ")
++        void txt.input_chars(&initial_port)
++        if initial_port[0]==0 { initial_port[0]='7' initial_port[1]='0' }
++        txt.nl()
++        txt.print("Selector (Enter for root): ")
++        void txt.input_chars(&initial_selector)
++        txt.nl()
+@@ -45 +55 @@ main {
+-            stack.set_selector(0, "")
++            stack.set_selector(0, &initial_selector)
+@@ -47 +57 @@ main {
+-            stack.set_port(0, conv.str_uw(gopher.TCP_PORT))
++            stack.set_port(0, &initial_port)
+@@ -54 +64 @@ main {
+-            idx = stack.push()
++            idx = stack.push_location()
+@@ -59 +69 @@ main {
+-            stack.set_selector(idx, "")
++            stack.set_selector(idx, &initial_selector)
+@@ -61 +71 @@ main {
+-            stack.set_port(idx, conv.str_uw(gopher.TCP_PORT))
++            stack.set_port(idx, &initial_port)
+@@ -102 +112 @@ main {
+-                        idx = stack.push()
++                        idx = stack.push_location()
+@@ -129 +139 @@ main {
+-            void stack.pop()
++            void stack.pop_location()
+diff --git a/gopher/src/stack.p8 b/gopher/src/stack.p8
+index d4a5e1c..7bd6c5c 100644
+--- a/gopher/src/stack.p8
++++ b/gopher/src/stack.p8
+@@ -26 +26 @@ stack {
+-    sub pop() -> ubyte {
++    sub pop_location() -> ubyte {
+@@ -35 +35 @@ stack {
+-    sub push() -> ubyte {
++    sub push_location() -> ubyte {
+diff --git a/gopher/src/term.p8 b/gopher/src/term.p8
+index 5f0b550..176e917 100644
+--- a/gopher/src/term.p8
++++ b/gopher/src/term.p8
+@@ -87 +87 @@ term {
+-            status = msg
++            void strings.copy(msg, status)

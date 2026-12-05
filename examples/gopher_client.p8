@@ -1,6 +1,8 @@
 ; Gopher protocol core shared by the demo and its emulator tests.
 ; RFC 1436. Wire strings use ISO/ASCII, independently of display rendering.
 %import x16net
+%import gopher_sockets
+%import sockets
 %import gopher_trace
 %import diskio
 %import syslib
@@ -87,7 +89,7 @@ gopher {
         status, failed=x16net.init(4,$9fe0)
         if failed { return false }
         if diag_first_prepare {
-            void,void=x16net.shutdown()
+            shutdown_transport()
             uword mark=cbm.RDTIM16()
             while cbm.RDTIM16()-mark<75 { }
             status,failed=x16net.init(4,$9fe0)
@@ -122,6 +124,11 @@ gopher {
     }
 
     sub initialize() -> bool {
+        if gsockets.card!=0 {
+            status=gsockets.initialize()
+            needs_prepare=status!=0
+            return status==0
+        }
         if diskio.load_raw("x16net.bin", $8000) == 0 { status=64 return false }
         status, failed = x16net.init(4, $9fe0)
         if failed { return false }
@@ -146,7 +153,8 @@ gopher {
     sub put(ubyte value) -> bool {
         uword since=cbm.RDTIM16()
         repeat {
-            status, failed = x16net.put_byte(value)
+            if gsockets.card!=0 { status,failed=gsockets.put(value) }
+            else { status, failed=x16net.put_byte(value) }
             if not failed { return true }
             if status!=x16net.ERR_AGAIN { return false }
             if cbm.RDTIM16()-since>1800 or (diagnostic and cbm.RDTIM16()-since>120) { status=65 return false }
@@ -158,7 +166,8 @@ gopher {
         repeat {
             if cbm.RDTIM16()-started>18000 { status=65 return false }
             if cbm.GETIN2()==27 { status=66 return false }
-            status, failed = x16net.get_byte()
+            if gsockets.card!=0 { status,failed=gsockets.get() }
+            else { status, failed=x16net.get_byte() }
             if not failed {
                 carrier_pending=false
                 last_byte=cbm.RDTIM16()
@@ -179,12 +188,13 @@ gopher {
         if trace_fetch and not diagnostic { gtrace.event("CONNECT BEGIN") }
         if diagnostic { void,void=x16net.set_timeout($10,0) }
         else if needs_prepare {
-            void,void=x16net.shutdown()
+            shutdown_transport()
             uword mark=cbm.RDTIM16()
             while cbm.RDTIM16()-mark<75 { }
             if not initialize() { return false }
         }
-        status, failed = x16net.connect(&endpoint)
+        if gsockets.card!=0 { status,failed=sockets.connect(&endpoint) }
+        else { status, failed=x16net.connect(&endpoint) }
         if failed {
             if not diagnostic and status!=x16net.ERR_BADARG { needs_prepare=true }
             return false
@@ -216,7 +226,17 @@ gopher {
         return cbm.RDTIM16()-carrier_lost>=6
     }
 
+    sub shutdown_transport() {
+        if gsockets.card!=0 { status,failed=sockets.shutdown() }
+        else { status,failed=x16net.shutdown() }
+    }
+
     sub close() {
+        if gsockets.card!=0 {
+            close_status,void=sockets.disconnect()
+            needs_prepare=close_status!=0
+            return
+        }
         void, void = x16net.set_timeout(3,0)
         close_status, void = x16net.disconnect()
         if not diagnostic {
@@ -256,7 +276,8 @@ gopher {
             }
             if diagnostic { diag_carrier() }
             ; The ABI uses A=0 for 256 bytes. Stay in assembly for a full block.
-            status, transferred, failed=x16net.read(min(256,remaining) as ubyte,destination)
+            if gsockets.card!=0 { status,transferred,failed=sockets.read(min(256,remaining) as ubyte,destination) }
+            else { status,transferred,failed=x16net.read(min(256,remaining) as ubyte,destination) }
             uword now=cbm.RDTIM16()
             if transferred!=0 {
                 last_byte=now
@@ -292,7 +313,7 @@ gopher {
             if now-last_byte>600 or now-started>2400 { status=65 break }
         }
         receive_status=status
-        void, uart_lsr, uart_msr, void=x16net.status()
+        if gsockets.card==0 { void, uart_lsr, uart_msr, void=x16net.status() }
         if status==x16net.ERR_IOERR { diag_line_status=1 }
         close()
         if not overflow {
@@ -300,6 +321,15 @@ gopher {
             record_tail(page,length)
             if not terminated { scan_terminator(page,length) }
             if terminated { length=scanned }
+        }
+        if gsockets.card!=0 and not overflow and received>0 {
+            uword checksum=0
+            for uword index in 0 to received-1 {
+                checksum=(checksum<<1 | checksum>>15)+@(page+index)
+            }
+            gtrace.start_record("WIRE CHECKSUM ")
+            gtrace.number(checksum)
+            gtrace.finish()
         }
         trace_receive("RECEIVE END")
         gtrace.start_record("HANGUP END / PARSE BEGIN close=")

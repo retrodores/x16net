@@ -20,11 +20,11 @@ class RecoveryHandler(Handler):
         addr, port = self.request.getsockname()
         if request == b"/lab\r\n":
             body = (f"1Short page\t/cut\t{addr}\t{port}\r\n"
-                    f"1Complete page\t/full\t{addr}\t{port}\r\n"
+                    f"1Complete page\t/timing-fast\t{addr}\t{port}\r\n"
                     f"1Wide page\t/wide\t{addr}\t{port}\r\n.\r\n").encode()
         elif request == b"/cut\r\n":
             body = PAYLOAD[:4476]
-        elif request == b"/full\r\n":
+        elif request == b"/timing-fast\r\n":
             body = PAYLOAD
         elif request == b"/wide\r\n":
             body = PAYLOAD[:-3] * 3 + b".\r\n"
@@ -33,15 +33,23 @@ class RecoveryHandler(Handler):
         self.request.sendall(body)
 
 
-def test_browser():
+def test_browser(card=None):
     with tempfile.TemporaryDirectory(prefix="gopher-recovery-") as folder, Server(("127.0.0.1", 0), RecoveryHandler) as server:
         server.selectors = []
         worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
         work = Path(folder)
         fat = prepare_disk(work)
+        program = "gopher.prg"
+        flags = ["-serialcard"]
+        if card:
+            program = "gopher_portable.prg"
+            flags = ["-serialcard" if card == "T" else "-calypsocard"]
+            (work / "card.cfg").write_text(card)
+            mtool("mcopy", "-i", fat, str(work / "card.cfg"), str(ROOT / "build/sockets.bin"),
+                  os.environ["CALYPSO_DRIVER"], "::")
         command = [os.environ["X16EMU"], "-rom", os.environ["X16ROM"], "-sdcard", str(work / "sd.img"),
-                   "-serialcard", "-prg", str(ROOT / "build/gopher.prg"), "-run",
+                   *flags, "-prg", str(ROOT / "build" / program), "-run",
                    "-sound", "none", "-echo", "raw"]
         with (work / "emu.log").open("wb") as output:
             guest = subprocess.Popen(command, cwd=work, stdout=output, stderr=subprocess.STDOUT)
@@ -62,6 +70,8 @@ def test_browser():
             subprocess.run(["xdotool", "type", "--delay", "200", value], check=True)
         try:
             expect("MODEM INIT END")
+            if card:
+                expect("ACTIVE BACKEND " + {"T": "TEXELEC", "C": "CALYPSO"}[card])
             windows = subprocess.check_output(["xdotool", "search", "--sync", "--onlyvisible", "--pid",
                                                str(guest.pid)], text=True, timeout=6)
             subprocess.run(["xdotool", "windowfocus", "--sync", windows.split()[0]], check=True)
@@ -94,11 +104,13 @@ def test_browser():
             expect(r"(?:PREVIOUS PAGE RESTORED status=69[\s\S]+){2}")
             key("Down")
             key("Return")
-            expect(r"RECEIVE END bytes=4867 [\s\S]+DRAW END / FETCH END status=0")
+            expect(r"RECEIVE END bytes=4867 [^\n]+dot=1[\s\S]+DRAW END / FETCH END status=0")
+            if card:
+                expect(r"WIRE CHECKSUM 33302\s+RECEIVE END bytes=4867")
             key("b")
-            expect(r"FETCH BEGIN[^\n]+selector=/full[\s\S]+FETCH BEGIN[^\n]+selector=/lab[\s\S]+DRAW END / FETCH END status=0")
+            expect(r"FETCH BEGIN[^\n]+selector=/timing-fast[\s\S]+FETCH BEGIN[^\n]+selector=/lab[\s\S]+DRAW END / FETCH END status=0")
             key("Return")
-            expect(r"selector=/lab[\s\S]+selector=/full[\s\S]+selector=/lab[\s\S]+selector=/cut[\s\S]+PREVIOUS PAGE RESTORED status=69")
+            expect(r"selector=/lab[\s\S]+selector=/timing-fast[\s\S]+selector=/lab[\s\S]+selector=/cut[\s\S]+PREVIOUS PAGE RESTORED status=69")
             key("Down")
             key("Down")
             key("Return")
@@ -106,12 +118,18 @@ def test_browser():
             key("q")
             expect("SESSION END")
             assert server.selectors == [b"/cut\r\n", b"/lab\r\n", b"/cut\r\n", b"/cut\r\n",
-                                        b"/full\r\n", b"/lab\r\n", b"/cut\r\n", b"/wide\r\n"], server.selectors
+                                        b"/timing-fast\r\n", b"/lab\r\n", b"/cut\r\n", b"/wide\r\n"], server.selectors
             journal = mtool("mtype", "-i", fat, "::GOPHER.LOG").decode("ascii")
             assert journal.count("TRANSFER ERROR endpoint=") == 4, journal
             assert re.search(r"DIAGNOSTIC endpoint=[^\n]+bytes=4476 result=69 dot=0[^\n]+selector=/cut", journal), journal
             assert "DIAGNOSTIC DETAILS receive=" in journal
             assert re.search(r"DIAGNOSTIC DISPLAYED endpoint=[^\n]+selector=/lab", journal), journal
+            evidence_dir = os.environ.get("EVIDENCE_DIR")
+            if evidence_dir and card:
+                (Path(evidence_dir) / f"browser-{card}.log").write_text(journal)
+                (Path(evidence_dir) / f"browser-{card}-selectors.txt").write_text(
+                    "\n".join(repr(selector) for selector in server.selectors) + "\n"
+                )
             print("ok - Partial first page, restored menu, diagnostic save and retry, navigation, and preview limit.")
         finally:
             guest.terminate()
@@ -121,4 +139,4 @@ def test_browser():
 
 
 if __name__ == "__main__":
-    test_browser()
+    test_browser(os.environ.get("TEST_CARD"))

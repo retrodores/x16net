@@ -47,7 +47,8 @@ gview {
         top = 0
         invalid = true
         header()
-        message("Initializing serial card at $9FE0...", false)
+        if gsockets.card!=0 { message("Initializing selected network card...",false) }
+        else { message("Initializing serial card at $9FE0...",false) }
     }
 
     sub clear_buffer() {
@@ -206,10 +207,12 @@ gview {
         gtrace.number(attempt_receive)
         gtrace.field(" hangup=")
         gtrace.number(attempt_close)
-        gtrace.field(" lsr=")
-        gtrace.number(attempt_lsr)
-        gtrace.field(" msr=")
-        gtrace.number(attempt_msr)
+        if gsockets.card==0 {
+            gtrace.field(" lsr=")
+            gtrace.number(attempt_lsr)
+            gtrace.field(" msr=")
+            gtrace.number(attempt_msr)
+        }
         gtrace.field(" drain_cutoff=")
         gtrace.number(attempt_cutoff as ubyte)
         gtrace.field(" tail=")
@@ -340,10 +343,12 @@ gview {
         number(attempt_receive)
         text("   Hangup: ")
         number(attempt_close)
-        text("   LSR: ")
-        number(attempt_lsr)
-        text("   MSR: ")
-        number(attempt_msr)
+        if gsockets.card==0 {
+            text("   LSR: ")
+            number(attempt_lsr)
+            text("   MSR: ")
+            number(attempt_msr)
+        }
         text("   Drain cutoff: ")
         number(attempt_cutoff as ubyte)
         write_row(32,DIAG)

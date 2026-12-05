@@ -52,3 +52,12 @@ fixture-check:
 
 gopher-kit: fixture-check examples gopher-diagnostic gopher-comparison gopher-timing
 	$(PYTHON) tools/package_gopher_kit.py
+
+.PHONY: portable-gopher
+portable-gopher: all $(BUILD)/sockets.bin
+	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 examples/gopher_portable.p8
+	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 examples/socket_probe.p8
+
+$(BUILD)/sockets.bin: src/sockets.asm
+	mkdir -p $(BUILD)
+	$(ASM) -q -a -B -C -Wall -Werror -Wno-error=long-branch --nostart -o $@ $<

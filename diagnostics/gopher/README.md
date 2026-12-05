@@ -34,3 +34,6 @@ contract changes, increment `fixture_version` and change the probe body as well.
   implementing the C# listener.
 * Existing GD1 binary records still decode. New event 9 records fixture
   identity and event 10 records successive 23-byte endpoint fragments.
+
+For evaluation with both cards, see the [portable sockets build and tests](../../docs/SOCKETS.md)
+and the [native Calypso browser build](calypso/README.md).
