@@ -1,9 +1,81 @@
 {
   "tag": "v0.2.0",
   "source_sha": "a575ae211f04b95e3e97ca7dbf640285d8f3b5bc",
-  "run_url": "https://github.com/retrodores/x16net/actions/runs/47618240099",
-  "tests": {},
-  "run_conclusion": "success",
-  "release_url": null,
-  "failed_jobs": []
+  "run_url": "https://github.com/retrodores/x16net/actions/runs/47618240288",
+  "tests": {
+    "binary": {
+      "result": "success",
+      "outputs": {}
+    },
+    "prog8": {
+      "result": "success",
+      "outputs": {}
+    },
+    "network-linux": {
+      "result": "success",
+      "outputs": {}
+    },
+    "network-windows": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
+  "release_url": "https://github.com/retrodores/x16net/releases/tag/v0.2.0",
+  "assets": [
+    {
+      "name": "SHA256SUMS",
+      "size": 806,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/SHA256SUMS"
+    },
+    {
+      "name": "sockets.bin",
+      "size": 927,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/sockets.bin"
+    },
+    {
+      "name": "sockets.inc",
+      "size": 285,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/sockets.inc"
+    },
+    {
+      "name": "sockets.p8",
+      "size": 687,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/sockets.p8"
+    },
+    {
+      "name": "x16net-0.2.0.tar.gz",
+      "size": 87475,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/x16net-0.2.0.tar.gz"
+    },
+    {
+      "name": "x16net-0.2.0.zip",
+      "size": 104326,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/x16net-0.2.0.zip"
+    },
+    {
+      "name": "x16net-gopher-0.2.0.zip",
+      "size": 266422,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/x16net-gopher-0.2.0.zip"
+    },
+    {
+      "name": "x16net-gopher.prg",
+      "size": 18817,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/x16net-gopher.prg"
+    },
+    {
+      "name": "x16net.bin",
+      "size": 1432,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/x16net.bin"
+    },
+    {
+      "name": "x16net.inc",
+      "size": 711,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/x16net.inc"
+    },
+    {
+      "name": "x16net.p8",
+      "size": 1512,
+      "url": "https://github.com/retrodores/x16net/releases/download/v0.2.0/x16net.p8"
+    }
+  ]
 }
