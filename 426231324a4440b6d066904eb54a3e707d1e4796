@@ -2,24 +2,8 @@
   "tag": "v0.2.0",
   "source_sha": "426231324a4440b6d066904eb54a3e707d1e4796",
   "run_url": "https://github.com/retrodores/x16net/actions/runs/47617895582",
-  "tests": {
-    "binary": {
-      "result": "success",
-      "outputs": {}
-    },
-    "prog8": {
-      "result": "success",
-      "outputs": {}
-    },
-    "network-linux": {
-      "result": "failure",
-      "outputs": {}
-    },
-    "network-windows": {
-      "result": "success",
-      "outputs": {}
-    }
-  },
+  "tests": {},
+  "run_conclusion": "cancelled",
   "release_url": null,
   "failed_jobs": [
     {
@@ -64,6 +48,48 @@
         },
         {
           "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Post Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Complete job",
+          "conclusion": "success"
+        }
+      ]
+    },
+    {
+      "name": "Publish tested x16net release",
+      "url": "https://github.com/retrodores/x16net/actions/runs/47617895582/job/145983189923",
+      "steps": [
+        {
+          "name": "Set up job",
+          "conclusion": "success"
+        },
+        {
+          "name": "Run actions/checkout@v4",
+          "conclusion": "success"
+        },
+        {
+          "name": "Require successful tests",
+          "conclusion": "failure"
+        },
+        {
+          "name": "Run actions/download-artifact@v4",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Assemble versioned release assets",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Publish release",
+          "conclusion": "skipped"
+        },
+        {
+          "name": "Record publication provenance",
           "conclusion": "success"
         },
         {
