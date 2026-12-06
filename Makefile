@@ -37,20 +37,20 @@ clean:
 
 .PHONY: gopher-diagnostic gopher-comparison
 gopher-diagnostic: all
-	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 -srcdirs examples -D GDIAG_COMPARE_ONLY=0 examples/gopher_diag.p8
+	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 -srcdirs examples/diagnostic -srcdirs examples -D GDIAG_ALTERNATE_TRANSPORT=0 -D GDIAG_COMPARE_ONLY=0 examples/gopher_diag.p8
 
 gopher-comparison: all
-	$(PROG8C) -target cx16 -o $(BUILD)/gcompare.prg -srcdirs prog8 -srcdirs examples -D GDIAG_COMPARE_ONLY=1 examples/gopher_diag.p8
+	$(PROG8C) -target cx16 -o $(BUILD)/gcompare.prg -srcdirs prog8 -srcdirs examples/diagnostic -srcdirs examples -D GDIAG_ALTERNATE_TRANSPORT=0 -D GDIAG_COMPARE_ONLY=1 examples/gopher_diag.p8
 
 .PHONY: gopher-timing
 gopher-timing: all
-	$(PROG8C) -target cx16 -o $(BUILD)/gtiming.prg -srcdirs prog8 -srcdirs examples -D GDIAG_COMPARE_ONLY=2 examples/gopher_diag.p8
+	$(PROG8C) -target cx16 -o $(BUILD)/gtiming.prg -srcdirs prog8 -srcdirs examples/diagnostic -srcdirs examples -D GDIAG_ALTERNATE_TRANSPORT=0 -D GDIAG_COMPARE_ONLY=2 examples/gopher_diag.p8
 
 .PHONY: gopher-kit fixture-check
 fixture-check:
 	$(PYTHON) tools/generate_gopher_fixture.py | diff -u examples/gopher_fixture_contract.p8 -
 
-gopher-kit: fixture-check examples gopher-diagnostic gopher-comparison gopher-timing portable-gopher calypso-gopher
+gopher-kit: fixture-check examples gopher-diagnostic gopher-comparison gopher-timing portable-gopher calypso-gopher gopher-diagnostic-parity
 	$(PYTHON) tools/package_gopher_kit.py
 
 .PHONY: portable-gopher
@@ -65,3 +65,22 @@ $(BUILD)/sockets.bin: src/sockets.asm
 .PHONY: calypso-gopher
 calypso-gopher: all
 	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 -srcdirs third_party/gillham -srcdirs examples/calypso -srcdirs examples examples/calypso/gopher_calypso.p8
+
+DIAGNOSTIC_MODULES := -srcdirs examples/diagnostic -srcdirs examples
+DIAGNOSTIC_NAMES := gdiag gcompare gtiming
+DIAGNOSTIC_MODE_gdiag := 0
+DIAGNOSTIC_MODE_gcompare := 1
+DIAGNOSTIC_MODE_gtiming := 2
+
+.PHONY: gopher-diagnostic-parity
+gopher-diagnostic-parity: $(addprefix diagnostic-calypso-,$(DIAGNOSTIC_NAMES)) $(addprefix diagnostic-sockets-,$(DIAGNOSTIC_NAMES))
+
+define diagnostic_variants
+.PHONY: $(addprefix diagnostic-$(1)-,$(DIAGNOSTIC_NAMES))
+$(addprefix diagnostic-$(1)-,$(DIAGNOSTIC_NAMES)): diagnostic-$(1)-%: all $(2)
+	mkdir -p $(BUILD)/$(1)
+	$(PROG8C) -target cx16 -o $(BUILD)/$(1)/$$*.prg -srcdirs prog8 $(3) $(DIAGNOSTIC_MODULES) -D GDIAG_ALTERNATE_TRANSPORT=$(4) -D GDIAG_COMPARE_ONLY=$$(DIAGNOSTIC_MODE_$$*) examples/gopher_diag.p8
+endef
+
+$(eval $(call diagnostic_variants,calypso,,-srcdirs third_party/gillham -srcdirs examples/calypso,1))
+$(eval $(call diagnostic_variants,sockets,$(BUILD)/sockets.bin,,2))

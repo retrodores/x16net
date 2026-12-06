@@ -42,7 +42,7 @@ See [source acknowledgments](docs/SOURCES.md) for the full references.
 
 The [Gopher diagnostics](diagnostics/gopher/README.md) include a restartable
 hardware timing test and a versioned fixture shared with the Windows launcher.
-The standalone Gopher ZIP includes all three browser builds, four x16net
+The standalone Gopher ZIP includes all three browser builds, shared x16net
 diagnostics and their sources. The Calypso target uses stock NET.BIN with
 [Gillham’s Prog8 bindings and upstream driver credits](third_party/README.md).
 See [the portable sockets ABI](docs/SOCKETS.md) and the

@@ -24,9 +24,9 @@ main {
                     "/fast", "/slow", "/groundhog", "/users/jemarch/", "/users/keydelk/", "/users/divarin1/",
                     "/menu", "/next", "/gap", "/after-gap",
                     "/menu", "/next", "/gap", "/after-gap", "/gap",
-                    "/timing-fast", "/timing-close", "/timing-gap", "/timing-gap-close", "/timing-gap", "/timing-gap-close", "/timing-fast", "/timing-close", "/timing-gap-close", "/timing-gap", "/timing-close", "/timing-fast"]
+                    "/timing-fast", "/timing-close", "/timing-gap", "/timing-gap-close", "/timing-gap", "/timing-gap-close", "/timing-fast", "/timing-close", "/timing-gap-close", "/timing-gap", "/timing-close", "/timing-fast", "/fast"]
     ubyte[] servers = [0,0,0,2,2,2,2,2,2,2,3,4,5,6,7,8,9,1]
-    const ubyte LIMIT=57
+    const ubyte LIMIT=58
     const ubyte MODEM_INFO=7
     const ubyte FETCH_HEADER=8
     const ubyte STARTED=1
@@ -54,12 +54,14 @@ main {
     uword sequence
     uword log=memory("diag_log", 543, 0)
     uword record=memory("diag_record", 32, 0)
-    ubyte[12] log_name
+    ubyte[13] log_name
     bool identity_saved
     bool journal_exists
     bool replace_journal
     bool session_saved
-    str append_name="gdiag.log,S,A"
+    ubyte[17] append_name
+    ubyte[20] create_name
+    ubyte[16] transport
 
     sub start() {
         txt.iso()
@@ -74,8 +76,24 @@ main {
         }}
     }
 
+    asmsub alternate_transport() -> ubyte @A {
+        %asm {{
+            lda #GDIAG_ALTERNATE_TRANSPORT
+            rts
+        }}
+    }
+
     sub run() {
         txt.print("X16 Gopher diagnostic. ESC stops after cleanup.\n")
+        void gopher.copy(&transport,"TEXELEC NATIVE",16)
+        if alternate_transport()!=0 {
+            if not gsockets.select_card() { return }
+            if alternate_transport()==1 { void gopher.copy(&transport,"CALYPSO NATIVE",16) }
+            else if gsockets.card==1 { void gopher.copy(&transport,"TEXELEC SOCKETS",16) }
+            else { void gopher.copy(&transport,"CALYPSO SOCKETS",16) }
+        }
+        txt.print(&transport)
+        txt.nl()
         if comparison_only()==1 {
             if not comparison_address() { return }
             local=true
@@ -101,6 +119,16 @@ main {
         if comparison_only()==2 { void gopher.copy(&log_name,"timing.log",12) }
         else if comparison_only()!=0 { void gopher.copy(&log_name,"compare.log",12) }
         else { void gopher.copy(&log_name,"gdiag.log",12) }
+        if gsockets.card!=0 {
+            ; Keep the legacy names for native TexElec. Alternate routes
+            ; prefix the filename with a letter for the selected route.
+            ubyte prefix='s'
+            if alternate_transport()==1 { prefix='c' }
+            else if gsockets.card==1 { prefix='t' }
+            ubyte shift=11
+            while shift!=255 { log_name[shift+1]=log_name[shift] shift-- }
+            log_name[0]=prefix
+        }
         if not recover() { disk_error() return }
         tally()
         if journal_exists {
@@ -112,11 +140,7 @@ main {
         }
         if local and not check_fixture() { return }
         if replace_journal {
-            if comparison_only()==2 {
-                if not glog.create("@0:timing.log,S,W") { disk_error() return }
-            } else if comparison_only()!=0 {
-                if not glog.create("@0:compare.log,S,W") { disk_error() return }
-            } else if not glog.create("@0:gdiag.log,S,W") { disk_error() return }
+            if not create_journal(true) { disk_error() return }
             sequence=0
             for index in 0 to LIMIT-1 {
                 phases[index]=0
@@ -124,11 +148,7 @@ main {
                 passed_cases[index]=false
             }
         } else if not journal_exists {
-            if comparison_only()==2 {
-                if not glog.create("timing.log,S,W") { disk_error() return }
-            } else if comparison_only()!=0 {
-                if not glog.create("compare.log,S,W") { disk_error() return }
-            } else if not glog.create("gdiag.log,S,W") { disk_error() return }
+            if not create_journal(false) { disk_error() return }
         }
         tally()
         if not local { txt.print("Live servers only. See START-HERE.md for the LAN fixture.\n") }
@@ -174,6 +194,7 @@ main {
             zget.announced_sum=$ffff
             if not session_saved {
                 session_saved=true
+                if gsockets.card!=0 and not save_text(0,11,&transport) { disk_error() return }
                 if local {
                     if not save_text(0,9,&fixture_contract.identity) { disk_error() return }
                     ubyte part=0
@@ -216,10 +237,7 @@ main {
                 }
             }
             elapsed+=cbm.RDTIM16()-mark
-            if gopher.diag_loaded { void,void=x16net.shutdown() }
-            ; Keep DTR low before the next initialization, including after dial faults.
-            mark=cbm.RDTIM16()
-            while cbm.RDTIM16()-mark<75 { }
+            shutdown_pass()
             txt.print("Pass [###.] saving results\n")
             phase=FINISHED
             if prepare_status!=0 { phase=BLOCKED }
@@ -246,7 +264,8 @@ main {
             run_bar()
             if phase==CANCELLED { txt.print("Stopped. Relaunch to resume.\n") return }
             if prepare_status!=0 {
-                if prepare_status==64 { txt.print("Check x16net.bin beside GDIAG.PRG, then relaunch.\n") }
+                if gsockets.card!=0 { txt.print("Check the selected card and its driver files beside the PRG, then relaunch.\n") }
+                else if prepare_status==64 { txt.print("Check x16net.bin beside GDIAG.PRG, then relaunch.\n") }
                 else if prepare_status==x16net.ERR_NOCARD { txt.print("Serial card not detected at $9FE0. Check the card, then relaunch.\n") }
                 else { txt.print("Modem did not answer preparation. Check card/Wi-Fi, then relaunch.\n") }
                 return
@@ -294,16 +313,15 @@ main {
                 void gopher.copy(&gopher.selector,&fixture_contract.probe,256)
                 replied=gopher.fetch()
             }
-            if gopher.diag_loaded {
-                void,void=x16net.shutdown()
-                uword mark=cbm.RDTIM16()
-                while cbm.RDTIM16()-mark<75 { }
-            }
+            ubyte setup_result=gopher.status
+            shutdown_pass()
             if replied and gopher.received==fixture_contract.PROBE_BYTES and gopher.diag_sum==fixture_contract.PROBE_SUM {
                 txt.print("Fixture compatible. ") txt.print(&fixture_contract.identity) txt.nl()
                 return true
             }
-            if not prepared { txt.print("Serial setup failed. Status ") txt.print_ub(gopher.status) txt.nl() }
+            if not prepared {
+                if gsockets.card==0 { txt.print("Serial setup failed. Status ") }
+                else { txt.print("Network setup failed. Status ") } txt.print_ub(setup_result) txt.nl() }
             else if gopher.received==0 { txt.print("No fixture reply. Check address, port and server version.\n") }
             else { txt.print("Incompatible fixture response. Use the matching server.\n") }
             txt.print("Enter/R retry, E edit, ")
@@ -327,10 +345,42 @@ main {
         }
     }
 
+    sub shutdown_pass() {
+        gopher.shutdown_diag()
+        ; Both TexElec paths must leave DTR low between passes.
+        if gsockets.card!=2 {
+            uword mark=cbm.RDTIM16()
+            while cbm.RDTIM16()-mark<75 { }
+        }
+    }
+
     sub finished() {
-        if comparison_only()==2 { txt.print("Finished. Return TIMING.LOG.\n") }
-        else if comparison_only()!=0 { txt.print("Finished. Return COMPARE.LOG.\n") }
-        else { txt.print("Finished. Return GDIAG.LOG.\n") }
+        ubyte shared_total=0
+        ubyte shared_passed=0
+        ubyte modem_total=0
+        ubyte modem_passed=0
+        for ubyte which in 0 to LIMIT-1 {
+            if not selected(which) { continue }
+            if is_packet(which) or which>=40 and which<45 {
+                modem_total++
+                if passed_cases[which] { modem_passed++ }
+            } else {
+                shared_total++
+                if passed_cases[which] { shared_passed++ }
+            }
+        }
+        txt.print("Shared ") txt.print_ub(shared_passed) txt.chrout(47) txt.print_ub(shared_total) txt.print(" passed\n")
+        if modem_total>0 {
+            txt.print("TexElec modem ") txt.print_ub(modem_passed) txt.chrout(47) txt.print_ub(modem_total) txt.print(" passed\n")
+        }
+        txt.print("Finished. Return ")
+        for ubyte i in 0 to 12 {
+            ubyte value=log_name[i]
+            if value==0 { break }
+            if value>=97 and value<=122 { value-=32 }
+            txt.chrout(value)
+        }
+        txt.nl()
     }
 
     sub comparison_address() -> bool {
@@ -421,9 +471,10 @@ main {
     }
 
     sub selected(ubyte which) -> bool {
-        if comparison_only()==2 { return which>=45 }
-        if comparison { return which>=36 and which<45 }
-        if which>=36 { return false }
+        if comparison_only()==2 { return which>=45 and which<57 }
+        if comparison { return which>=36 and which<45 and (gsockets.card==0 or which<40) }
+        if which==57 { return local }
+        if which>=36 or gsockets.card!=0 and is_packet(which) { return false }
         if which>=18 and which<32 { return local }
         return not fixture_only
     }
@@ -507,7 +558,7 @@ main {
         txt.print_ub(((elapsed%60)/6) as ubyte)
         txt.print(" s\n")
         if phase==CANCELLED { txt.print("Cancelled") }
-        else if prepare_status!=0 { txt.print("Modem preparation failed") }
+        else if prepare_status!=0 { txt.print("Network preparation failed") }
         else if fixture_case and (outcome==0 or outcome==69 or outcome==84) {
             txt.print("Payload ")
             bar(gopher.received,expected)
@@ -553,7 +604,7 @@ main {
             ubyte raw
             bool err
             gopher.diag_carrier()
-            raw,got,err=x16net.read(32,gopher.overflow_buffer)
+            raw,got,err=gopher.read_transport(32,gopher.overflow_buffer)
             if raw==x16net.ERR_IOERR { gopher.diag_line_status=1 }
             if got>0 {
                 gopher.received+=got
@@ -574,7 +625,7 @@ main {
             }
         }
         gopher.receive_status=gopher.status
-        void,gopher.uart_lsr,gopher.uart_msr,void=x16net.status()
+        if gsockets.card==0 { void,gopher.uart_lsr,gopher.uart_msr,void=x16net.status() }
         gopher.close()
         if gopher.status==x16net.ERR_EOF { gopher.status=0 }
     }
@@ -614,7 +665,7 @@ main {
                     ubyte which=@(ptr+5)
                     ubyte event=@(ptr+6)
                     uword serial=mkword(@(ptr+4),@(ptr+3))
-                    if (event>=MODEM_INFO and event<=10) and serial>sequence {
+                    if (event>=MODEM_INFO and event<=11) and serial>sequence {
                         sequence=serial
                     } else if which<LIMIT and event>=STARTED and event<=BLOCKED and serial>sequence {
                         sequence=serial
@@ -685,14 +736,39 @@ main {
         return append_record()
     }
 
+    sub dos_name(uword destination, ubyte mode) -> ubyte {
+        ubyte size=0
+        while log_name[size]!=0 {
+            @(destination+size)=log_name[size]
+            size++
+        }
+        @(destination+size)=44
+        @(destination+size+1)=83
+        @(destination+size+2)=44
+        @(destination+size+3)=mode
+        @(destination+size+4)=0
+        return size+4
+    }
+
+    sub create_journal(bool overwrite) -> bool {
+        if overwrite {
+            create_name[0]=64
+            create_name[1]=48
+            create_name[2]=58
+            void dos_name(&create_name+3,87)
+        } else {
+            void dos_name(&create_name,87)
+        }
+        return glog.create(&create_name)
+    }
+
     sub append_record() -> bool {
         @(record)=$47
         @(record+1)=$44
         @(record+2)=$31
         store_word(30,checksum(record))
-        if comparison_only()==2 { cbm.SETNAM(14,"timing.log,S,A") }
-        else if comparison_only()!=0 { cbm.SETNAM(15,"compare.log,S,A") }
-        else { cbm.SETNAM(13,append_name) }
+        ubyte length=dos_name(&append_name,65)
+        cbm.SETNAM(length,&append_name)
         cbm.SETLFS(12,8,12)
         void cbm.OPEN()
         if_cs { cbm.CLOSE(12) return false }

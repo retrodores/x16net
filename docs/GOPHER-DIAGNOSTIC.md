@@ -29,7 +29,7 @@ Run on the 8 MHz Commander X16 with the TexElec serial card, Wi-Fi already confi
 
 ## Reading the X16 display
 
-The run bar gives the number of recorded or skipped passes out of the selected tests. A fixture-only run has 14 passes, a live-only run has 22, and a combined run has 36. Relaunching in the same directory restores the count from `GDIAG.LOG`. A cancelled or blocked pass stays pending. Before stopping, the diagnostic reopens the journal and checks that it can read the final saved sequence number.
+The run bar gives the number of recorded or skipped passes out of the selected tests. A fixture-only run has 15 passes on native TexElec, a live-only run has 22, and a combined run has 37 on native TexElec. Relaunching in the same directory restores the count from `GDIAG.LOG`. A cancelled or blocked pass stays pending. Before stopping, the diagnostic reopens the journal and checks that it can read the final saved sequence number.
 
 Each heading shows the pass number, journal case number, receive mode (browser, stream or packet), host and selector. The four marks show when the diagnostic begins modem preparation, starts the dial/receive operation, starts saving, and finishes recording. During an active transfer the display holds on the receive mark so drawing and SD writes do not interrupt UART servicing.
 

@@ -96,7 +96,7 @@ def test_timing():
             with (work / "fixture.log").open() as log:
                 log.seek(start)
                 observed = [line.split("[",1)[1].split("\\x",1)[0] for line in log]
-            assert observed == ["/x16net-fixture"] + [target.split()[1] for target in TARGETS[45:]], observed
+            assert observed == ["/x16net-fixture"] + [target.split()[1] for target in TARGETS[45:57]], observed
             config_file = work / "FIXTURE.CFG"
             mtool("mcopy", "-i", fat, str(config_file), "::")
             run_guest(work, answer="Return")

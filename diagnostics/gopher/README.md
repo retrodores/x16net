@@ -53,3 +53,45 @@ The three x16net browser builds share `examples/gopher_browser.p8` and
 transport module in `examples/calypso/` through Prog8's source paths. It
 calls the vendored `libnet.p8` extsubs and loads NET.BIN in bank 4.
 Send logs and fixture endpoints from the same run when reporting results.
+
+## Shared diagnostics for all four routes
+
+Each kit has the same three diagnostic programs. Native Calypso builds
+link Gillham's `libnet.p8`. The portable builds are identical for both
+cards and select their backend with `CARD.CFG` (`T` or `C`). Without
+that setting they prompt on the X16. `make gopher-diagnostic-parity`
+builds the six alternate PRGs in `build/calypso` and `build/sockets`.
+`make gopher-kit` puts them beside their corresponding browser and driver
+files. The launcher supplies its existing TPROBE and CPROBE separately.
+
+| Route | GTIMING journal | GCOMPARE journal | GDIAG journal |
+| --- | --- | --- | --- |
+| Native TexElec | `TIMING.LOG` | `COMPARE.LOG` | `GDIAG.LOG` |
+| Native Calypso | `CTIMING.LOG` | `CCOMPARE.LOG` | `CGDIAG.LOG` |
+| Sockets on TexElec | `TTIMING.LOG` | `TCOMPARE.LOG` | `TGDIAG.LOG` |
+| Sockets on Calypso | `STIMING.LOG` | `SCOMPARE.LOG` | `SGDIAG.LOG` |
+
+- **GTIMING** uses the same cases 45–56 on every route. Compare byte count,
+  checksum, dot terminator, status and elapsed time. Only native TexElec
+  has raw UART status and DCD transition measurements.
+- **GCOMPARE** uses the same four raw TCP cases 36–39. Native TexElec
+  also runs the five ZiModem `AT&G` checks, cases 40–44.
+- **GDIAG** uses the same nine shared fixture cases with an initial
+  `!` in `FIXTURE.CFG`. A final full response checks reconnect after
+  the short-response cases. Native TexElec adds the six ZiModem packet
+  cases to this fixture run. Public server runs are also available.
+  The diagnostic retains 5.5 KiB of a browser response in unbanked RAM
+  and can measure larger replies through its overflow receiver. The
+  standalone browser retains its existing 8 KiB preview.
+
+Use `@host:port` for GTIMING and GCOMPARE and `!host:port` for GDIAG
+fixture-only. The leading `@` on GDIAG selects legacy GCOMPARE mode.
+GTIMING asks for the endpoint and displays any configured defaults.
+Use the same endpoint and folder to resume after interruption.
+
+The fixture remains version 1. GD1 event 11 identifies the selected
+alternate route. The decoder still accepts legacy journals. Native
+TexElec keeps the original filenames and legacy records. Compare shared
+cases by case ID and report the route and fixture endpoint with each result.
+Use the emulator test in `t/run_gopher_parity.py` to verify the four routes
+against one listener. Verify physical cards separately.

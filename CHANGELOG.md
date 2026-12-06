@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+* Build GTIMING, GCOMPARE and GDIAG for native TexElec, native Calypso
+  and portable sockets. Run the same shared cases through all four routes.
+* Keep separate journals for the alternate routes and show shared and
+  ZiModem pass counts. Record a full fixture transfer after the short cases.
+* Package the new PRGs with the existing fixture v1 and add an emulator
+  matrix covering byte counts, checksums and interrupted-run recovery.
+
 ## 0.2.0
 
 * Build the same Gopher browser for native TexElec, native Calypso, and

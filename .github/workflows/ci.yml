@@ -94,6 +94,8 @@ jobs:
             build/*.tar.gz
             build/X16-Gopher-Diagnostics.zip
             build/*.prg
+            build/calypso/*.prg
+            build/sockets/*.prg
             build/x16net.bin
             build/sockets.bin
             build/x16net.labels
@@ -151,6 +153,7 @@ jobs:
           mkdir -p .tools/overlay-030 "$EVIDENCE_DIR"
           tar -xzf "$archive" -C .tools/overlay-030
           python3 -u t/run_socket_probe.py | tee "$EVIDENCE_DIR/probe-transcript.log"
+          xvfb-run -a python3 -u t/run_gopher_parity.py | tee "$EVIDENCE_DIR/diagnostic-parity.log"
           xvfb-run -a python3 -u t/run_gopher_recovery.py | tee "$EVIDENCE_DIR/native-texelec.log"
           for card in native T C; do
             TEST_CARD="$card" xvfb-run -a python3 -u t/run_gopher_recovery.py | tee "$EVIDENCE_DIR/browser-$card-test.log"

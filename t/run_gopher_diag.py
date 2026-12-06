@@ -63,10 +63,12 @@ def prepare_disk(work, fixture=None):
     return fat
 
 
-def start(work, serialcard=True, program="gopher_diag.prg", interactive=False):
+def start(work, serialcard=True, program="gopher_diag.prg", interactive=False, card_flag=None):
     command = [os.environ["X16EMU"], "-rom", os.environ["X16ROM"], "-sdcard", str(work / "sd.img")]
     if serialcard:
         command.append("-serialcard")
+    if card_flag:
+        command.append(card_flag)
     command.extend(["-prg", str(ROOT / "build" / program), "-run", "-echo", "raw", "-sound", "none"])
     env = dict(os.environ, SDL_AUDIODRIVER="dummy")
     if not interactive:
@@ -105,7 +107,7 @@ def kill_at_message(work, marker, timeout, serialcard=True, program="gopher_diag
 
 
 def test_blocked():
-    selections = [(None, 22, [(18, 2), (0, 2), (1, 2), (2, 6)], 2), ("127.0.0.1:7070", 36, [], 0)]
+    selections = [(None, 22, [(18, 2), (0, 2), (1, 2), (2, 6)], 2), ("127.0.0.1:7070", 37, [], 0)]
     for fixture, total, prior, completed in selections:
         with tempfile.TemporaryDirectory(prefix="gdiag-blocked-") as folder:
             work = Path(folder)
@@ -152,8 +154,8 @@ def run():
                     answer_resume(work, process)
                 assert server.request_arrived.wait(22), (work / "emu.log").read_bytes()[-3000:]
                 display = screen(work)
-                assert "Recorded [....................] 0/14" in display, display
-                assert "Pass 1/14  case 18  stream" in display, display
+                assert "Recorded [....................] 0/15" in display, display
+                assert "Pass 1/15  case 18  stream" in display, display
                 assert "Pass [#...] preparing" in display, display
                 assert "Pass [##..] receiving" in display, display
             finally:
@@ -177,25 +179,25 @@ def run():
             kill_at_message(work, "Return GDIAG.LOG", 110, resume=True)
             result = list(records(journal()))
             assert [e for e,_ in result][7:9] == [(8,18,3),(9,18,4)]
-            for case in [19,20,21]:
+            for case in [19,20,21,57]:
                 frame, = [f for (_,i,event),f in result if i==case and event==2]
                 assert frame[8]==0 and struct.unpack_from("<HH",frame,14)==(len(PAYLOAD),digest(PAYLOAD)), frame.hex()
             for case in [22,23,27,29,30,31]:
                 frame, = [f for (_,i,event),f in result if i==case and event==2]
                 assert frame[8]==71, frame.hex()
             display = screen(work)
-            assert "Recorded [####################] 14/14" in display, display
-            passes = re.split(r"(?=Pass \d+/14  case )", display)[1:]
-            assert len(passes) == 14, display
+            assert "Recorded [####################] 15/15" in display, display
+            passes = re.split(r"(?=Pass \d+/15  case )", display)[1:]
+            assert len(passes) == 15, display
             frames = {case: frame for (_, case, phase), frame in result if phase == 2}
             methods = ("stream", "stream", "browser", "browser", "packet", "packet", "stream",
-                       "stream", "stream", "packet", "stream", "packet", "packet", "packet")
+                       "stream", "stream", "packet", "stream", "packet", "packet", "packet", "browser")
             for ordinal, (segment, method) in enumerate(zip(passes, methods), start=1):
-                case = 17 + ordinal
-                assert segment.startswith(f"Pass {ordinal}/14  case {case}  {method}  "), segment
-                filled = ordinal * 20 // 14
+                case = 17 + ordinal if ordinal < 15 else 57
+                assert segment.startswith(f"Pass {ordinal}/15  case {case}  {method}  "), segment
+                filled = ordinal * 20 // 15
                 bar = "#" * filled + "." * (20 - filled)
-                assert f"Recorded [{bar}] {ordinal}/14" in segment, segment
+                assert f"Recorded [{bar}] {ordinal}/15" in segment, segment
                 if case == 18:
                     assert "Skipped after two interruptions." in segment, segment
                     continue

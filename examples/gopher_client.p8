@@ -3,16 +3,17 @@
 %import x16net
 %import gopher_sockets
 %import gopher_trace
+%import gopher_buffer
 %import diskio
 %import syslib
 
 gopher {
-    const uword CAPACITY = 8192
+    const uword CAPACITY = gopher_buffer.CAPACITY
     const uword RECEIVE_LIMIT = 60000
     uword overflow_buffer=memory("gopher_overflow", 256, 0)
     ubyte[128] endpoint
     ubyte[256] selector
-    uword page = memory("gopher_page", 8193, 0)
+    uword page = memory("gopher_page", CAPACITY+1, 0)
     uword[256] lines
     uword length
     uword count
@@ -60,7 +61,7 @@ gopher {
     }
 
     sub diag_carrier() {
-        if diag_dcd==$ffff and (@($9fe6)&$80)==0 {
+        if gsockets.card==0 and diag_dcd==$ffff and (@($9fe6)&$80)==0 {
             diag_dcd=cbm.RDTIM16()-started
         }
     }
@@ -79,6 +80,11 @@ gopher {
     sub initialize_diag() -> bool {
         diagnostic=true
         diag_loaded=false
+        if gsockets.card!=0 {
+            status=gsockets.initialize()
+            diag_loaded=status==0
+            return diag_loaded
+        }
         if diskio.load_raw("x16net.bin", $8000)==0 { status=64 return false }
         if @($8024)!=88 or @($8025)!=49 or @($8026)!=54 or @($8027)!=78 {
             status=64
@@ -185,7 +191,7 @@ gopher {
 
     sub begin(bool trace_fetch) -> bool {
         if trace_fetch and not diagnostic { gtrace.event("CONNECT BEGIN") }
-        if diagnostic { void,void=x16net.set_timeout($10,0) }
+        if diagnostic and gsockets.card==0 { void,void=x16net.set_timeout($10,0) }
         else if needs_prepare {
             shutdown_transport()
             uword mark=cbm.RDTIM16()
@@ -223,6 +229,22 @@ gopher {
         }
         if diagnostic { return cbm.RDTIM16()-carrier_lost>=90 }
         return cbm.RDTIM16()-carrier_lost>=6
+    }
+
+    sub shutdown_diag() {
+        if not diag_loaded { return }
+        if gsockets.card==0 { void,void=x16net.shutdown() }
+        else { void,void=gsockets.shutdown() }
+        diag_loaded=false
+    }
+
+    sub read_transport(ubyte size, uword destination) -> ubyte, uword, bool {
+        ubyte result
+        uword count_read
+        bool error
+        if gsockets.card==0 { result,count_read,error=x16net.read(size,destination) }
+        else { result,count_read,error=gsockets.read(size,destination) }
+        return result,count_read,error
     }
 
     sub shutdown_transport() {
@@ -321,7 +343,7 @@ gopher {
             if not terminated { scan_terminator(page,length) }
             if terminated { length=scanned }
         }
-        if gsockets.card!=0 and not overflow and received>0 {
+        if not diagnostic and gsockets.card!=0 and not overflow and received>0 {
             uword checksum=0
             for uword index in 0 to received-1 {
                 checksum=(checksum<<1 | checksum>>15)+@(page+index)

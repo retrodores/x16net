@@ -32,10 +32,15 @@ files = {
     'START-HERE.md': 'docs/GOPHER-HARDWARE-TEST.md',
     'LICENSE': 'LICENSE',
 }
+for variant in ("calypso", "sockets"):
+    for program in ("gdiag", "gcompare", "gtiming"):
+        files[f"{variant.upper()}/{program.upper()}.PRG"] = f"build/{variant}/{program}.prg"
+
 # Include a buildable source tree beside the ready-to-run kit.
 source_roots = {
     'examples': {'.p8'},
     'examples/calypso': {'.p8'},
+    'examples/diagnostic': {'.p8'},
     'prog8': {'.p8'},
     'src': {'.asm'},
     'include': {'.inc'},

@@ -29,6 +29,7 @@ TARGETS = [
     "raw /timing-gap",
     "raw /timing-close",
     "raw /timing-fast",
+    "browser /fast (reconnect after fixture tests)",
 ]
 COMPARE_ROUTES = (b"/menu", b"/next", b"/gap", b"/after-gap") * 2 + (b"/gap",)
 ATGET_RESULTS = {
@@ -66,10 +67,10 @@ def main():
     data = parser.parse_args().journal.read_bytes()
     count = 0
     for (serial, case, phase), frame in records(data):
-        if phase in (9, 10):
+        if phase in (9, 10, 11):
             count += 1
             value = frame[7:30].split(b"\x00", 1)[0].decode("ascii", errors="replace")
-            label = "fixture" if phase == 9 else f"endpoint part {case + 1}"
+            label = {9: "fixture", 10: f"endpoint part {case + 1}", 11: "transport"}[phase]
             print(f"{serial:03}  {label}: {value}")
             continue
         if phase == 7:
