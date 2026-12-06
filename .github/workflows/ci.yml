@@ -138,7 +138,7 @@ jobs:
       - name: Run all Gopher builds and the sockets probe on overlay 0.3.0
         env:
           X16EMU: ${{ github.workspace }}/.tools/overlay-030/x16emu
-          X16ROM: ${{ github.workspace }}/.tools/overlay-030/rom.bin
+          X16ROM: ${{ github.workspace }}/build/test-rom.bin
           CALYPSO_DRIVER: ${{ github.workspace }}/third_party/calypso/NET.BIN
           EVIDENCE_DIR: ${{ github.workspace }}/build/overlay-030-evidence
           SDL_AUDIODRIVER: dummy
