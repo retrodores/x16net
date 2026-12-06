@@ -95,6 +95,7 @@ jobs:
             build/X16-Gopher-Diagnostics.zip
             build/*.prg
             build/x16net.bin
+            build/sockets.bin
             build/x16net.labels
             build/*smoke.tap
             build/gopher-display*
@@ -134,6 +135,26 @@ jobs:
           python3 t/run_network.py --fragment 17 --delay 0.001 | tee build/network-fragmented.tap
           python3 t/run_gopher.py | tee build/gopher.tap
           python3 t/run_gopher_view.py | tee build/gopher-display.tap
+      - name: Run all Gopher builds and the sockets probe on overlay 0.3.0
+        env:
+          X16EMU: ${{ github.workspace }}/.tools/overlay-030/x16emu
+          X16ROM: ${{ github.workspace }}/.tools/overlay-030/rom.bin
+          CALYPSO_DRIVER: ${{ github.workspace }}/third_party/calypso/NET.BIN
+          EVIDENCE_DIR: ${{ github.workspace }}/build/overlay-030-evidence
+          SDL_AUDIODRIVER: dummy
+        run: |
+          set -o pipefail
+          sudo apt-get install -y dosfstools mtools xvfb xauth xdotool
+          archive=.tools/overlay-030.tar.gz
+          curl -fsSL --retry 3 https://github.com/oodler577/x16-emulator/releases/download/serial-network-v0.3.0/x16emu-serial-network-linux-x86_64.tar.gz -o "$archive"
+          echo "2649d6ac677101b707d11f7a3aec54d6e82644f6f59171466b0c754485f6a385  $archive" | sha256sum -c -
+          mkdir -p .tools/overlay-030 "$EVIDENCE_DIR"
+          tar -xzf "$archive" -C .tools/overlay-030
+          python3 -u t/run_socket_probe.py | tee "$EVIDENCE_DIR/probe-transcript.log"
+          xvfb-run -a python3 -u t/run_gopher_recovery.py | tee "$EVIDENCE_DIR/native-texelec.log"
+          for card in native T C; do
+            TEST_CARD="$card" xvfb-run -a python3 -u t/run_gopher_recovery.py | tee "$EVIDENCE_DIR/browser-$card-test.log"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -144,6 +165,7 @@ jobs:
             build/gopher.tap
             build/gopher-emulator.log
             build/gopher-display*
+            build/overlay-030-evidence/
   network-windows:
     name: Network / Windows / compiled Prog8
     needs: prog8
@@ -238,10 +260,10 @@ jobs:
           tar -xzf "artifact/x16net-$version.tar.gz" -C staging
           cp "artifact/x16net-$version.tar.gz" release-assets/
           (cd staging && zip -qr "../release-assets/x16net-$version.zip" "x16net-$version")
-          cp artifact/x16net.bin release-assets/
+          cp artifact/x16net.bin artifact/sockets.bin release-assets/
           cp artifact/gopher.prg release-assets/x16net-gopher.prg
           cp artifact/X16-Gopher-Diagnostics.zip "release-assets/x16net-gopher-$version.zip"
-          cp prog8/x16net.p8 include/x16net.inc release-assets/
+          cp prog8/x16net.p8 prog8/sockets.p8 include/x16net.inc include/sockets.inc release-assets/
           (cd release-assets && sha256sum *.bin *.prg *.p8 *.inc *.zip *.tar.gz > SHA256SUMS)
       - name: Publish release
         env:

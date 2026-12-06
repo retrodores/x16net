@@ -9,6 +9,22 @@ files = {
     'GTIMING.PRG': 'build/gtiming.prg',
     'GOPHER.PRG': 'build/gopher.prg',
     'x16net.bin': 'build/x16net.bin',
+    'x16net.p8': 'prog8/x16net.p8',
+    'CALYPSO/GOPHER.PRG': 'build/gopher_calypso.prg',
+    'CALYPSO/NET.BIN': 'third_party/calypso/NET.BIN',
+    'CALYPSO/libnet.p8': 'third_party/gillham/libnet.p8',
+    'CALYPSO/lib.p8': 'third_party/gillham/lib.p8',
+    'CALYPSO/GILLHAM-LICENSE': 'third_party/gillham/LICENSE',
+    'CALYPSO/net-bin-source.tar.gz': 'third_party/calypso/net-bin-source.tar.gz',
+    'SOCKETS/GOPHER.PRG': 'build/gopher_portable.prg',
+    'SOCKETS/SPROBE.PRG': 'build/socket_probe.prg',
+    'SOCKETS/sockets.bin': 'build/sockets.bin',
+    'SOCKETS/x16net.bin': 'build/x16net.bin',
+    'SOCKETS/NET.BIN': 'third_party/calypso/NET.BIN',
+    'SOCKETS/sockets.p8': 'prog8/sockets.p8',
+    'SOCKETS/sockets.inc': 'include/sockets.inc',
+    'SOCKETS/net-bin-source.tar.gz': 'third_party/calypso/net-bin-source.tar.gz',
+    'THIRD-PARTY.md': 'third_party/README.md',
     'fixture.json': 'diagnostics/gopher/fixture.json',
     'gopher_diag_fixture.pl': 'tools/gopher_diag_fixture.pl',
     'gopher_diag_fixture.py': 'tools/gopher_diag_fixture.py',
@@ -19,6 +35,7 @@ files = {
 # Include a buildable source tree beside the ready-to-run kit.
 source_roots = {
     'examples': {'.p8'},
+    'examples/calypso': {'.p8'},
     'prog8': {'.p8'},
     'src': {'.asm'},
     'include': {'.inc'},
@@ -26,9 +43,14 @@ source_roots = {
     't': {'.py', '.p8', '.md'},
     'docs': {'.md', '.gph'},
     'diagnostics/gopher': {'.json', '.md'},
+    'diagnostics/gopher/calypso': {'.md', '.patch'},
+    'third_party': {'.md'},
+    'third_party/gillham': {'.p8'},
+    'third_party/calypso': {'.BIN', '.gz'},
 }
 source_paths = [root / name for name in (
     'Makefile', 'VERSION', 'LICENSE', 'README.md', 'CHANGELOG.md', 'requirements-test.txt',
+    'third_party/gillham/LICENSE', 'diagnostics/gopher/calypso/GILLHAM-LICENSE',
 )]
 for directory, extensions in source_roots.items():
     source_paths.extend(

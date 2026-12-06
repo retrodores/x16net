@@ -2,6 +2,24 @@
 
 This kit contains the updated browser, the matching x16net library, a restartable timing diagnostic, and the Perl fixture server. Keep the server script with its matching `fixture.json`. If using the launcher server, select the fixture version bundled with these PRGs. Use the 8 MHz X16 with the TexElec serial card and ZiModem already connected to Wi-Fi.
 
+## Choose a browser
+
+Each folder has its own `GOPHER.PRG`. Run it from that folder so it can find
+its driver. Use R49 Serial/Network overlay 0.3.0 for Calypso emulation.
+
+| Folder | Browser | Runtime files |
+| --- | --- | --- |
+| ZIP root | Native TexElec | `x16net.bin` |
+| `CALYPSO/` | Native Calypso | `NET.BIN` |
+| `SOCKETS/` | Portable | `sockets.bin` and the selected backend driver |
+
+For portable runs, put ASCII `T` or `C` in `CARD.CFG` or choose the card at
+startup. Write `@host:port` to `FIXTURE.CFG` in `SOCKETS/` to run
+`SPROBE.PRG`. It checks the fixture, reconnect and delayed replies. The
+diagnostics GDIAG, GCOMPARE and GTIMING in the ZIP root use native TexElec.
+The separate TPROBE and CPROBE are maintained in
+[X16 For All Time](https://github.com/retrodores/x16-for-all-time).
+
 ## Start the fixture on Windows
 
 Extract the ZIP to a new folder and open CMD there. Run one of these commands and leave CMD open.
@@ -68,5 +86,6 @@ The `source/` directory contains the browser, all three diagnostics, the
 Prog8 modules and bindings, and the assembly source for `x16net.bin`.
 With Prog8 14.0-BETA3, 64tass, Make and Python 3 installed, run
 `make gopher-kit` from `source/`. The four compiled programs, library binary
-and rebuilt kit are written to `source/build/`. The source tree's README
+and rebuilt kit are written to `source/build/`. The two additional Gopher
+builds and SPROBE are also compiled by that target. The source tree's README
 describes the optional emulator and machine-code tests.

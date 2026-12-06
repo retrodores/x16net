@@ -26,11 +26,11 @@ network-program: all
 	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 t/network_test.p8
 integration: network-program
 	$(PYTHON) t/run_network.py
-package: check
+package: check portable-gopher calypso-gopher
 	mkdir -p $(BUILD)/x16net-$(VERSION)
-	cp $(BUILD)/x16net.bin $(BUILD)/x16net-$(VERSION)/
+	cp $(BUILD)/x16net.bin $(BUILD)/sockets.bin $(BUILD)/x16net-$(VERSION)/
 	cp $(BUILD)/gopher.prg $(BUILD)/x16net-$(VERSION)/x16net-gopher.prg
-	cp -r prog8 include docs examples diagnostics README.md LICENSE $(BUILD)/x16net-$(VERSION)/
+	cp -r prog8 include docs examples diagnostics third_party README.md LICENSE $(BUILD)/x16net-$(VERSION)/
 	cd $(BUILD) && tar -czf x16net-$(VERSION).tar.gz x16net-$(VERSION)
 clean:
 	rm -rf $(BUILD)
@@ -50,7 +50,7 @@ gopher-timing: all
 fixture-check:
 	$(PYTHON) tools/generate_gopher_fixture.py | diff -u examples/gopher_fixture_contract.p8 -
 
-gopher-kit: fixture-check examples gopher-diagnostic gopher-comparison gopher-timing
+gopher-kit: fixture-check examples gopher-diagnostic gopher-comparison gopher-timing portable-gopher calypso-gopher
 	$(PYTHON) tools/package_gopher_kit.py
 
 .PHONY: portable-gopher

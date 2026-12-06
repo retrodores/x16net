@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0
+
+* Build the same Gopher browser for native TexElec, native Calypso, and
+  portable sockets. Each uses the shared navigation, retry and Diagnostics UI.
+* Add the single-stream `sockets.bin` ABI, Prog8 and assembly bindings, and
+  SPROBE for explicit TexElec and Calypso backend checks.
+* Include stock Calypso release-9 NET.BIN and its corresponding source, plus
+  the pinned Gillham Prog8 bindings, loader and license.
+* Package all three Gopher builds, the four x16net diagnostics, their source,
+  and the shared fixture in the standalone Gopher ZIP.
+
 ## 0.1.4
 
 * Recheck the UART receive FIFO before reporting carrier loss. Allow DTR time to
