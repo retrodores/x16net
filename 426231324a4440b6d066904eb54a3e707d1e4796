@@ -1,14 +1,30 @@
 {
   "tag": "v0.2.0",
   "source_sha": "426231324a4440b6d066904eb54a3e707d1e4796",
-  "run_url": "https://github.com/retrodores/x16net/actions/runs/47617895750",
-  "tests": {},
-  "run_conclusion": "failure",
+  "run_url": "https://github.com/retrodores/x16net/actions/runs/47617895582",
+  "tests": {
+    "binary": {
+      "result": "success",
+      "outputs": {}
+    },
+    "prog8": {
+      "result": "success",
+      "outputs": {}
+    },
+    "network-linux": {
+      "result": "failure",
+      "outputs": {}
+    },
+    "network-windows": {
+      "result": "success",
+      "outputs": {}
+    }
+  },
   "release_url": null,
   "failed_jobs": [
     {
       "name": "Network / Linux / compiled Prog8",
-      "url": "https://github.com/retrodores/x16net/actions/runs/47617895750/job/145982616603",
+      "url": "https://github.com/retrodores/x16net/actions/runs/47617895582/job/145982655940",
       "steps": [
         {
           "name": "Set up job",
