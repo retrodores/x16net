@@ -3,7 +3,7 @@
 A small standalone networking library for the Commander X16 Serial & ESP32 Network
 Card, with Prog8 bindings and a documented machine-code interface for other languages.
 
-**Current release: 0.2.0.** The standalone Gopher kit includes native TexElec,
+**Current release: 0.2.1.** The standalone Gopher kit includes native TexElec,
 native Calypso, and portable sockets builds. The new builds have emulator
 coverage. Physical-card confirmation of the new paths is pending.
 

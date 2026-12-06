@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 * Build GTIMING, GCOMPARE and GDIAG for native TexElec, native Calypso
   and portable sockets. Run the same shared cases through all four routes.

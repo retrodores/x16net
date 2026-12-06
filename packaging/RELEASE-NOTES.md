@@ -1,30 +1,31 @@
-x16net 0.2.0 brings the same Gopher browser and Diagnostics UI to native
-TexElec, native Calypso, and portable sockets on the Commander X16.
+x16net 0.2.1 ships the Gopher browser and the same shared diagnostics
+for native TexElec, native Calypso, and portable sockets on either card.
 
-**Download `x16net-gopher-0.2.0.zip`** and read `START-HERE.md`.
+**Download `x16net-gopher-0.2.1.zip`** and read `START-HERE.md`.
+Each route includes `GOPHER.PRG`, `GTIMING.PRG`, `GCOMPARE.PRG` and
+`GDIAG.PRG`, with companion drivers and Prog8 bindings. Use the ZIP root
+for TexElec native, `CALYPSO/` for stock Calypso NET.BIN, or `SOCKETS/`
+for either card using sockets.bin. The sockets folder also contains SPROBE.
 
-- The ZIP root contains native TexElec Gopher, GDIAG, GCOMPARE, GTIMING,
-  `x16net.bin`, and its Prog8 binding.
-- `CALYPSO/` contains native Calypso Gopher, stock Calypso release-9
-  `NET.BIN`, Andrew Gillham’s `libnet.p8` and loader, and the corresponding
-  driver source archive and licenses.
-- `SOCKETS/` contains portable Gopher and SPROBE, `sockets.bin`,
-  its Prog8 and assembly bindings, and both card drivers. The same PRG
-  runs on either card. Select the backend in `CARD.CFG` or at startup.
-- All three builds share navigation, incomplete-response recovery, retry,
-  and **D** for Diagnostics and report saving. The kit includes their
-  buildable sources, the fixture manifest, Perl and Python fixture
-  servers, and the log decoder.
+- **GTIMING** runs the same twelve transfers through four timing conditions.
+  Each expects 4,867 bytes and checksum 33,302.
+- **GCOMPARE** runs four shared fixture cases. Native TexElec also runs five
+  ZiModem AT&G cases and reports them separately.
+- **GDIAG** runs nine shared fixture cases, including a deliberate short
+  response and a subsequent full transfer. Native TexElec adds modem
+  packet checks. The public Gopher test mode is also available.
+- Each route uses its own resumable journal. The updated decoder reads
+  older GD1 journals. The kit includes buildable sources and the version 1
+  fixture with Perl and Python servers.
 
-The standard x16net ZIP and tar.gz include the two libraries. Individual
-binary and binding downloads are also available. Verify downloads with
-`SHA256SUMS`. The x16net library keeps its existing ABI. The portable
-single-stream TCP interface has its own ABI documented in `docs/SOCKETS.md`.
+The Gopher browser includes menu, text, search and download support. Use
+**D** to inspect a short response, retry, or save a diagnostic report.
+The standard x16net ZIP and tar.gz contain the two libraries. Verify
+downloads with `SHA256SUMS`.
 
-Emulator coverage includes both cards and the portable selection matrix on
-R49 overlay 0.3.0. Physical-card validation for the new routes is pending.
-The separate Windows launcher draft has an open intermittent portable-probe
-failure on a delayed response.
+The Linux R49 overlay 0.3.0 passed all 100 shared cases and a hard-stop
+resume on Calypso sockets. Physical checks for the expanded diagnostics
+and Windows launcher integration are pending.
 
 - [x16net wiki and diagnostic source map](https://github.com/retrodores/x16net/wiki/Gopher-and-Diagnostics)
 - [X16 For All Time](https://github.com/retrodores/x16-for-all-time) maintains the launcher, bundled kits, and native TPROBE and CPROBE.
