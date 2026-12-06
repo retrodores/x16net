@@ -50,6 +50,8 @@ verification is separate from the emulator matrix.
 
 Set `X16EMU` and `X16ROM` to the R49 serial/network overlay 0.3.0 and its ROM,
 and `CALYPSO_DRIVER` to the pinned release-9 `NET.BIN`.
+The probe checks two immediately closed 40-byte responses, then checks
+`/timing-gap-close` with a pause between chunks and before close.
 On Linux with dosfstools, mtools, Xvfb, and xdotool installed, run:
 
 ```sh

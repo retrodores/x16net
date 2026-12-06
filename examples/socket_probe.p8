@@ -30,7 +30,7 @@ main {
         }
         bool first=exchange(40,52824)
         bool second=first and exchange(40,52824)
-        void gopher.copy(&gopher.selector,"/timing-gap",256)
+        void gopher.copy(&gopher.selector,"/timing-gap-close",256)
         bool delayed=second and exchange(4867,33302)
         if delayed { gtrace.event("PASS 40 BYTES CHECKSUM 52824, DELAYED RESPONSE AND RECONNECT PASS") }
         else { gtrace.event("FAIL FIXTURE TRANSFER") }
@@ -68,7 +68,8 @@ main {
                 i++
             }
             count+=size
-            if status==6 { eof=true break }
+            if size>0 or status!=6 { gopher.carrier_pending=false }
+            if status==6 and gopher.end_of_carrier() { eof=true break }
         }
         gopher.close()
         gtrace.start_record("FIXTURE bytes=")
