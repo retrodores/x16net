@@ -56,6 +56,35 @@ gsockets {
         }
     }
 
+    sub connect(uword endpoint) -> ubyte, bool {
+        ubyte status
+        bool failed
+        status,failed=sockets.connect(endpoint)
+        return status,failed
+    }
+
+    sub shutdown() -> ubyte, bool {
+        ubyte status
+        bool failed
+        status,failed=sockets.shutdown()
+        return status,failed
+    }
+
+    sub disconnect() -> ubyte, bool {
+        ubyte status
+        bool failed
+        status,failed=sockets.disconnect()
+        return status,failed
+    }
+
+    sub read(ubyte length, uword buffer) -> ubyte, uword, bool {
+        ubyte status
+        uword count
+        bool failed
+        status,count,failed=sockets.read(length,buffer)
+        return status,count,failed
+    }
+
     sub put(ubyte value) -> ubyte, bool {
         @(io_byte)=value
         ubyte status

@@ -61,3 +61,7 @@ portable-gopher: all $(BUILD)/sockets.bin
 $(BUILD)/sockets.bin: src/sockets.asm
 	mkdir -p $(BUILD)
 	$(ASM) -q -a -B -C -Wall -Werror -Wno-error=long-branch --nostart -o $@ $<
+
+.PHONY: calypso-gopher
+calypso-gopher: all
+	$(PROG8C) -target cx16 -out $(BUILD) -srcdirs prog8 -srcdirs third_party/gillham -srcdirs examples/calypso -srcdirs examples examples/calypso/gopher_calypso.p8

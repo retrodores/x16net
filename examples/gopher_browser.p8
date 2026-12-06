@@ -236,7 +236,7 @@ selector_prompt:
 
     sub error_label() -> uword {
         if gsockets.card!=0 and gopher.status==4 { return "Requested network card was not detected." }
-        if gsockets.card!=0 and gopher.status==64 { return "Cannot load sockets.bin or the selected card driver." }
+        if gsockets.card!=0 and gopher.status==64 { return "Cannot load the selected network driver files." }
         when gopher.status {
             2, 65 -> return "Timed out waiting for the server. Check the host and connection."
             3 -> return "Invalid host:port. Use sdf.org:70; enter the selector separately."

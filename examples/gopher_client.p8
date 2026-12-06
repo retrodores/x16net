@@ -2,7 +2,6 @@
 ; RFC 1436. Wire strings use ISO/ASCII, independently of display rendering.
 %import x16net
 %import gopher_sockets
-%import sockets
 %import gopher_trace
 %import diskio
 %import syslib
@@ -193,7 +192,7 @@ gopher {
             while cbm.RDTIM16()-mark<75 { }
             if not initialize() { return false }
         }
-        if gsockets.card!=0 { status,failed=sockets.connect(&endpoint) }
+        if gsockets.card!=0 { status,failed=gsockets.connect(&endpoint) }
         else { status, failed=x16net.connect(&endpoint) }
         if failed {
             if not diagnostic and status!=x16net.ERR_BADARG { needs_prepare=true }
@@ -227,13 +226,13 @@ gopher {
     }
 
     sub shutdown_transport() {
-        if gsockets.card!=0 { status,failed=sockets.shutdown() }
+        if gsockets.card!=0 { status,failed=gsockets.shutdown() }
         else { status,failed=x16net.shutdown() }
     }
 
     sub close() {
         if gsockets.card!=0 {
-            close_status,void=sockets.disconnect()
+            close_status,void=gsockets.disconnect()
             needs_prepare=close_status!=0
             return
         }
@@ -276,7 +275,7 @@ gopher {
             }
             if diagnostic { diag_carrier() }
             ; The ABI uses A=0 for 256 bytes. Stay in assembly for a full block.
-            if gsockets.card!=0 { status,transferred,failed=sockets.read(min(256,remaining) as ubyte,destination) }
+            if gsockets.card!=0 { status,transferred,failed=gsockets.read(min(256,remaining) as ubyte,destination) }
             else { status,transferred,failed=x16net.read(min(256,remaining) as ubyte,destination) }
             uword now=cbm.RDTIM16()
             if transferred!=0 {

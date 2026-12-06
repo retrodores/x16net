@@ -37,3 +37,19 @@ contract changes, increment `fixture_version` and change the probe body as well.
 
 For evaluation with both cards, see the [portable sockets build and tests](../../docs/SOCKETS.md)
 and the [native Calypso browser build](calypso/README.md).
+
+## Program source locations
+
+| Program | Source and build |
+| --- | --- |
+| TexElec Gopher | `examples/gopher.p8`, built by `make examples` |
+| Native Calypso Gopher | `examples/calypso/gopher_calypso.p8`, built by `make calypso-gopher`. Uses vendored Gillham bindings and release-9 NET.BIN from `third_party/`. |
+| Portable Gopher and SPROBE | `examples/gopher_portable.p8` and `examples/socket_probe.p8`, built by `make portable-gopher` |
+| GDIAG, GCOMPARE and GTIMING | `examples/gopher_diag.p8`, built by `make gopher-diagnostic gopher-comparison gopher-timing` |
+| TPROBE and CPROBE | [`Scripts/GopherProbe/probe.asm`](https://github.com/retrodores/x16-for-all-time/blob/0e764e740044048cdb6503ef09b97b578167a10c/Scripts/GopherProbe/probe.asm) in X16 For All Time, assembled with `64tass -B -D calypso=0` or `-D calypso=1` respectively |
+
+The three x16net browser builds share `examples/gopher_browser.p8` and
+`examples/gopher_client.p8`. The native Calypso target selects the direct
+transport module in `examples/calypso/` through Prog8's source paths. It
+calls the vendored `libnet.p8` extsubs and loads NET.BIN in bank 4.
+Send logs and fixture endpoints from the same run when reporting results.

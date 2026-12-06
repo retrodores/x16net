@@ -42,7 +42,12 @@ def test_browser(card=None):
         fat = prepare_disk(work)
         program = "gopher.prg"
         flags = ["-serialcard"]
-        if card:
+        if card == "native":
+            mtool("mdel", "-i", fat, "::x16net.bin")
+            program = "gopher_calypso.prg"
+            flags = ["-calypsocard"]
+            mtool("mcopy", "-i", fat, os.environ["CALYPSO_DRIVER"], "::")
+        elif card:
             program = "gopher_portable.prg"
             flags = ["-serialcard" if card == "T" else "-calypsocard"]
             (work / "card.cfg").write_text(card)
@@ -71,7 +76,7 @@ def test_browser(card=None):
         try:
             expect("MODEM INIT END")
             if card:
-                expect("ACTIVE BACKEND " + {"T": "TEXELEC", "C": "CALYPSO"}[card])
+                expect("ACTIVE BACKEND " + {"T": "TEXELEC", "C": "CALYPSO", "native": "CALYPSO"}[card])
             windows = subprocess.check_output(["xdotool", "search", "--sync", "--onlyvisible", "--pid",
                                                str(guest.pid)], text=True, timeout=6)
             subprocess.run(["xdotool", "windowfocus", "--sync", windows.split()[0]], check=True)
