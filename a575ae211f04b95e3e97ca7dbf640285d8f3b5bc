@@ -2,24 +2,8 @@
   "tag": "v0.2.0",
   "source_sha": "a575ae211f04b95e3e97ca7dbf640285d8f3b5bc",
   "run_url": "https://github.com/retrodores/x16net/actions/runs/47618240288",
-  "tests": {
-    "binary": {
-      "result": "success",
-      "outputs": {}
-    },
-    "prog8": {
-      "result": "success",
-      "outputs": {}
-    },
-    "network-linux": {
-      "result": "success",
-      "outputs": {}
-    },
-    "network-windows": {
-      "result": "success",
-      "outputs": {}
-    }
-  },
+  "tests": {},
+  "run_conclusion": "success",
   "release_url": "https://github.com/retrodores/x16net/releases/tag/v0.2.0",
   "assets": [
     {
